@@ -13373,7 +13373,7 @@ function renderMovementsScreen(){
                 },'Change')
               ));
             }
-            makeYardSearch(destSearchArea,showYYDest, p.site);
+            makeYardSearch(destSearchArea,showYYDest, p.site, false);
             // Restore previously selected destination if the user had already picked one
             if(p._splitDest&&p._splitDest.site) showYYDest(p._splitDest.site,p._splitDest.op);
           } else if(loadDirection.val==='from_orchard'){
@@ -13396,7 +13396,7 @@ function renderMovementsScreen(){
                 },'Change')
               ));
             }
-            makeYardSearch(retSearchArea,showFODest, null);
+            makeYardSearch(retSearchArea,showFODest, null, false);
             if(p._splitDest&&p._splitDest.site) showFODest(p._splitDest.site,p._splitDest.op);
           } else {
             // Orchard dropdown for to_orchard and orchard_orchard destination
@@ -13679,7 +13679,7 @@ function renderMovementsScreen(){
     }
 
     // Builds an op→batch→site navigator, calls onSelect(site, opName) when done
-    function makeYardSearch(container, onSelect, excludeSite){
+    function makeYardSearch(container, onSelect, excludeSite, autoFocus=true){
       // Build flat list of all sites with batch AND op name
       const allSites=[];
       Object.entries(OPERATIONS).forEach(([opName,op])=>{
@@ -13724,7 +13724,7 @@ function renderMovementsScreen(){
       wrap.appendChild(searchInp);
       wrap.appendChild(results);
       container.appendChild(wrap);
-      setTimeout(()=>searchInp.focus(),50);
+      if(autoFocus) setTimeout(()=>searchInp.focus(),50);
     }
 
     function makeSiteNavigator(container, onSelect, excludeSite){
