@@ -13353,44 +13353,51 @@ function renderMovementsScreen(){
           const splitForm=h('div',{style:{marginTop:'8px',paddingTop:'8px',borderTop:'.5px solid #f0f0f0'}});
           const destSel=h('select',{style:{display:'block',width:'100%',padding:'7px 8px',border:'1px solid #ef9f27',borderRadius:'6px',fontSize:'13px',background:'#fffbf0',marginBottom:'6px',boxSizing:'border-box'}});
           if(loadDirection.val==='yard_yard'){
-            // Yard search for destination
+            // Yard search for destination — persists selection on p._splitDest so it survives renderPickups() rebuilds
             destSel.style.display='none';
             const destSearchArea=h('div',{style:{marginBottom:'6px'}});
             const destSelectedDisplay=h('div',{style:{display:'none',marginBottom:'6px'}});
             splitForm.appendChild(destSearchArea);
             splitForm.appendChild(destSelectedDisplay);
-            makeYardSearch(destSearchArea,(site,opName)=>{
+            function showYYDest(site,opName){
               destSel._selectedSite=site;
               destSel._selectedOp=opName;
+              p._splitDest={site,op:opName};
               destSearchArea.style.display='none';
               destSelectedDisplay.style.display='block';
               destSelectedDisplay.innerHTML='';
               destSelectedDisplay.appendChild(h('div',{style:{background:'#f0faf3',border:'1px solid #3d7a4f',borderRadius:'6px',padding:'7px 10px',display:'flex',justifyContent:'space-between',alignItems:'center'}},
                 h('span',{style:{fontSize:'13px',fontWeight:'600',color:'#333'}},site+' ('+opName+')'),
                 h('button',{style:{background:'none',border:'none',color:'#aaa',fontSize:'12px',cursor:'pointer'},
-                  onClick:()=>{destSel._selectedSite='';destSearchArea.style.display='block';destSelectedDisplay.style.display='none';}
+                  onClick:()=>{destSel._selectedSite='';destSel._selectedOp='';p._splitDest=null;destSearchArea.style.display='block';destSelectedDisplay.style.display='none';}
                 },'Change')
               ));
-            }, p.site);
+            }
+            makeYardSearch(destSearchArea,showYYDest, p.site);
+            // Restore previously selected destination if the user had already picked one
+            if(p._splitDest&&p._splitDest.site) showYYDest(p._splitDest.site,p._splitDest.op);
           } else if(loadDirection.val==='from_orchard'){
-            // Yard search for return destination
+            // Yard search for return destination — persists selection on p._splitDest
             destSel.style.display='none';
             const retSearchArea=h('div',{style:{marginBottom:'6px'}});
             const retSelDisplay=h('div',{style:{display:'none',marginBottom:'6px'}});
             splitForm.appendChild(retSearchArea);
             splitForm.appendChild(retSelDisplay);
-            makeYardSearch(retSearchArea,(site,opName)=>{
+            function showFODest(site,opName){
               destSel._selectedSite=site;destSel._selectedOp=opName;
+              p._splitDest={site,op:opName};
               retSearchArea.style.display='none';
               retSelDisplay.style.display='block';
               retSelDisplay.innerHTML='';
               retSelDisplay.appendChild(h('div',{style:{background:'#f0faf3',border:'1px solid #3d7a4f',borderRadius:'6px',padding:'7px 10px',display:'flex',justifyContent:'space-between',alignItems:'center'}},
                 h('span',{style:{fontSize:'13px',fontWeight:'600',color:'#333'}},site+' ('+opName+')'),
                 h('button',{style:{background:'none',border:'none',color:'#aaa',fontSize:'12px',cursor:'pointer'},
-                  onClick:()=>{destSel._selectedSite='';retSearchArea.style.display='block';retSelDisplay.style.display='none';}
+                  onClick:()=>{destSel._selectedSite='';destSel._selectedOp='';p._splitDest=null;retSearchArea.style.display='block';retSelDisplay.style.display='none';}
                 },'Change')
               ));
-            }, null);
+            }
+            makeYardSearch(retSearchArea,showFODest, null);
+            if(p._splitDest&&p._splitDest.site) showFODest(p._splitDest.site,p._splitDest.op);
           } else {
             // Orchard dropdown for to_orchard and orchard_orchard destination
             const destLabel=loadDirection.val==='orchard_orchard'?'— Assign destination orchard —':'— Assign orchard —';
@@ -13468,6 +13475,8 @@ function renderMovementsScreen(){
               }
               if(!p.splits)p.splits=[];
               p.splits.push({dest,dest_op:destOp,hives:sh,desc:getSplitDesc()});
+              // Clear saved dest if nothing remains after this assign
+              if(remaining(p)-sh<=0) p._splitDest=null;
               renderPickups();
             }
           },'+ Assign'));
