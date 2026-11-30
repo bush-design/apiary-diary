@@ -2237,11 +2237,11 @@ function calcSummary(opName, cutoffDate){
     alive+=lastVal('alive_hives');deadHives+=lastVal('dead_hives');
     light+=lastVal('light');pol+=lastVal('pol_pallet');part+=lastVal('part_pallet');carrot+=lastVal('carrot');
     fdOn+=lastVal('fd_on');
-    allSiteEntries.forEach(e=>{const v=parseInt(e.fd_second_on);if(!isNaN(v)&&v>0)fdOn+=v;});
-    allSiteEntries.forEach(e=>{const v=parseInt(e.fd_third_on);if(!isNaN(v)&&v>0)fdOn+=v;});
+    if(mostRecentEntry){const v=parseInt(mostRecentEntry.fd_second_on);if(!isNaN(v)&&v>0)fdOn+=v;}
+    if(mostRecentEntry){const v=parseInt(mostRecentEntry.fd_third_on);if(!isNaN(v)&&v>0)fdOn+=v;}
     on34+=lastVal('on_34');
-    allSiteEntries.forEach(e=>{const v=parseInt(e.on_34_second);if(!isNaN(v)&&v>0)on34+=v;});
-    allSiteEntries.forEach(e=>{const v=parseInt(e.on_34_third);if(!isNaN(v)&&v>0)on34+=v;});
+    if(mostRecentEntry){const v=parseInt(mostRecentEntry.on_34_second);if(!isNaN(v)&&v>0)on34+=v;}
+    if(mostRecentEntry){const v=parseInt(mostRecentEntry.on_34_third);if(!isNaN(v)&&v>0)on34+=v;}
     hcFdOn+=lastVal('honeycomb_fd');
     hcHdOn+=lastVal('honeycomb_hd');
     qr+=lastVal('qr');virgin+=lastVal('virgin');cellNeeded+=lastVal('cell_needed');nucsNeeded+=lastVal('nucs_needed');
@@ -9155,8 +9155,8 @@ function calcBatchSummary(op, batch, sites){
   sites.forEach(site=>{
     hives+=lv(site,'hives');dead+=lv(site,'dead');alive+=lv(site,'alive_hives');
     singles+=lv(site,'singles');doubles+=lv(site,'doubles');light+=lv(site,'light');
-    fdOn+=lv(site,'fd_on')+sumAllEntries(site,'fd_second_on')+sumAllEntries(site,'fd_third_on');
-    on34+=lv(site,'on_34')+sumAllEntries(site,'on_34_second')+sumAllEntries(site,'on_34_third');
+    fdOn+=lv(site,'fd_on')+lv(site,'fd_second_on')+lv(site,'fd_third_on');
+    on34+=lv(site,'on_34')+lv(site,'on_34_second')+lv(site,'on_34_third');
     hcFdOn+=lv(site,'honeycomb_fd');hcHdOn+=lv(site,'honeycomb_hd');
     fdHarv+=lv(site,'fd_harv');harv34+=lv(site,'harv_34');
     breeders+=getSiteBreederCount(op,site);
@@ -9913,7 +9913,7 @@ function renderSitesList(){
         if(!isNaN(v)){
           if(v>0) return v;
           // explicit 0 = cleared — stop, don't reach back to stale value
-          if(['pol_singles','fd_on','on_34','honeycomb_fd','honeycomb_hd'].includes(k)) return 0;
+          if(['pol_singles','fd_on','fd_second_on','fd_third_on','on_34','on_34_second','on_34_third','honeycomb_fd','honeycomb_hd'].includes(k)) return 0;
         }
       }
       return 0;
@@ -9989,7 +9989,7 @@ function renderSitesList(){
         body.appendChild(hRow);
       }
       // Boxes on
-      const boxOn=[{l:'FD on',v:lv('fd_on') + sumRound2('fd_second_on') + sumRound2('fd_third_on')},{l:'3/4 on',v:lv('on_34') + sumRound2('on_34_second') + sumRound2('on_34_third')},{l:'HC FD',v:lv('honeycomb_fd')},{l:'HC ½',v:lv('honeycomb_hd')}].filter(x=>x.v>0);
+      const boxOn=[{l:'FD on',v:lv('fd_on') + lv('fd_second_on') + lv('fd_third_on')},{l:'3/4 on',v:lv('on_34') + lv('on_34_second') + lv('on_34_third')},{l:'HC FD',v:lv('honeycomb_fd')},{l:'HC ½',v:lv('honeycomb_hd')}].filter(x=>x.v>0);
       if(boxOn.length){
         const bRow=h('div',{style:{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'6px'}});
         boxOn.forEach(f=>bRow.appendChild(h('span',{style:{fontSize:'12px',color:'#555',background:'#f0f0ee',borderRadius:'6px',padding:'2px 7px'}},f.v+' '+f.l)));
@@ -10099,8 +10099,8 @@ function renderSitesList(){
       singles:lv('singles'),
       doubles:lv('doubles'),
       light:lv('light'),
-      fdOn:lv('fd_on') + sumRound2('fd_second_on') + sumRound2('fd_third_on'),
-      on34:lv('on_34') + sumRound2('on_34_second') + sumRound2('on_34_third'),
+      fdOn:lv('fd_on') + lv('fd_second_on') + lv('fd_third_on'),
+      on34:lv('on_34') + lv('on_34_second') + lv('on_34_third'),
       hcFd:lv('honeycomb_fd'),
       hcHd:lv('honeycomb_hd'),
       fdHarv:lv('fd_harv'),
@@ -10317,7 +10317,7 @@ function renderEntriesList(){
     // a yard that received hives through a consolidated move.
     for(const e of allSiteEntriesWithMov){
       const raw=e[k];if(raw===undefined||raw===null||raw==='') continue;
-      const v=parseInt(raw);if(!isNaN(v)&&v>0) return v;
+      const v=parseInt(raw);if(!isNaN(v)){if(v>0)return v;if(['fd_on','fd_second_on','fd_third_on','on_34','on_34_second','on_34_third','honeycomb_fd','honeycomb_hd','pol_singles'].includes(k))return 0;}
     }
     return 0;
   };
@@ -10435,9 +10435,8 @@ function renderEntriesList(){
     // POL fields, etc — otherwise a harvest number from weeks ago keeps showing even after a
     // newer visit that simply didn't record one).
     // Second/third on are SUMMED across all entries — different visits may each add more boxes.
-    const sumAllSiteE=k=>allSiteEntries.reduce((acc,e)=>acc+(parseInt(e[k])||0),0);
-    const fdOnTotal=anchoredVal('fd_on')+sumAllSiteE('fd_second_on')+sumAllSiteE('fd_third_on');
-    const on34Total=anchoredVal('on_34')+sumAllSiteE('on_34_second')+sumAllSiteE('on_34_third');
+    const fdOnTotal=anchoredVal('fd_on')+lv('fd_second_on')+lv('fd_third_on');
+    const on34Total=anchoredVal('on_34')+lv('on_34_second')+lv('on_34_third');
     const boxes=[
       {l:'FD on',v:fdOnTotal,show:fdOnTotal>0},
       {l:'3/4 on',v:on34Total,show:on34Total>0},
@@ -12011,7 +12010,7 @@ function renderEntriesList(){
     }
     // Includes movement entries — a "MOVED IN" entry can carry collated pollination/requeening
     // data from its source yard(s), and that's just as current as a real hive check.
-    for(const e of allSiteEntriesWithMov){const raw=e[k];if(raw===undefined||raw===null||raw==='')continue;const v=parseInt(raw);if(!isNaN(v)){if(v>0)return v;if(k==='pol_singles')return 0;}}
+    for(const e of allSiteEntriesWithMov){const raw=e[k];if(raw===undefined||raw===null||raw==='')continue;const v=parseInt(raw);if(!isNaN(v)){if(v>0)return v;if(['fd_on','fd_second_on','fd_third_on','on_34','on_34_second','on_34_third','honeycomb_fd','honeycomb_hd','pol_singles'].includes(k))return 0;}}
     return 0;
   };
   const latestReal=allSiteEntries[0]||null;
@@ -12122,9 +12121,8 @@ function renderEntriesList(){
     // POL fields, etc — otherwise a harvest number from weeks ago keeps showing even after a
     // newer visit that simply didn't record one).
     // Second/third on are SUMMED across all entries — different visits may each add more boxes.
-    const sumAllSiteE=k=>allSiteEntries.reduce((acc,e)=>acc+(parseInt(e[k])||0),0);
-    const fdOnTotal=anchoredVal('fd_on')+sumAllSiteE('fd_second_on')+sumAllSiteE('fd_third_on');
-    const on34Total=anchoredVal('on_34')+sumAllSiteE('on_34_second')+sumAllSiteE('on_34_third');
+    const fdOnTotal=anchoredVal('fd_on')+lv('fd_second_on')+lv('fd_third_on');
+    const on34Total=anchoredVal('on_34')+lv('on_34_second')+lv('on_34_third');
     const boxes=[
       {l:'FD on',v:fdOnTotal,show:fdOnTotal>0},
       {l:'3/4 on',v:on34Total,show:on34Total>0},
