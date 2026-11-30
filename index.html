@@ -2400,47 +2400,46 @@ function anchoredHivesForSite(opName, site, cutoffDate){
   const anchorDate=anchor.date||'';
   const anchorTime=anchor.saved_at||anchor.logged_at||(anchorDate+'T12:00:00');
 
-  // Apply movement record deltas that occurred AFTER the anchor entry.
-  // Also track per-date credited hive counts for the diary fallback below.
-  let delta=0;
+  // Apply movement deltas after the anchor with per-date buckets and intermediate clamping.
+  // The old approach accumulated a single delta and clamped only at the end, which gave the
+  // wrong answer whenever moves cancelled out but crossed zero in between:
+  //   anchor + (−out + in) ≠ max(0, anchor−out) + in   when out > anchor
+  // e.g. anchor=10, out=12, in=12 → old: 10+(−12+12)=10; correct: max(0,10−12)+12=12.
+  // Fix: accumulate per-date {out, in} buckets, process them in date order, and clamp after
+  // each day's deductions so a site that fully empties before receiving new hives shows the
+  // correct post-arrival count.
+  const _evts={};  // date → {out:n, in:n}
   const _mvOutByDate={},_mvInByDate={};
+
   loadMovements().forEach(m=>{
     if(cutoffDate&&(m.date||'')>cutoffDate) return;
     const mDate=m.date||'';
     const mTime=m.recorded_at||m.logged_at||m.saved_at||(mDate+'T12:00:00');
-    // Skip movements at or before the anchor
     if(mDate<anchorDate) return;
     if(mDate===anchorDate&&mTime<=anchorTime) return;
-
     const fromHere=m.from_site===site&&(m.from_op===opName||!m.from_op);
     const toHere=m.to_site===site&&(m.to_op===opName||!m.to_op);
-    // Diagnostic: warn when a movement points at this site by to_site but to_op blocks it.
-    // Open browser dev tools → Console and filter for "HIVE DELTA SKIPPED" to diagnose.
     if(!toHere&&m.to_site===site&&m.to_op&&m.to_op!==opName){
       console.warn('[HIVE DELTA SKIPPED] site='+site+' opName='+opName+' movement to_site='+m.to_site+' to_op='+m.to_op+' direction='+m.direction+' date='+m.date);
     }
     if(!fromHere&&!toHere) return;
-
     // Use the SAME hive-count formula as opPolHives / opHivesOut in the summary panels.
-    // This ensures the yard-side deduction exactly cancels the orchard-side addition,
-    // keeping the fleet total (s.hives + opHivesOut) stable across movements.
     const mhCount=movHives(m);
+    if(!_evts[mDate]) _evts[mDate]={out:0,in:0};
     if(m.direction==='yard_yard'){
-      if(fromHere){delta-=mhCount;if(mhCount>0)_mvOutByDate[mDate]=(_mvOutByDate[mDate]||0)+mhCount;}
-      else if(toHere){delta+=mhCount;if(mhCount>0)_mvInByDate[mDate]=(_mvInByDate[mDate]||0)+mhCount;}
+      if(fromHere){_evts[mDate].out+=mhCount;if(mhCount>0)_mvOutByDate[mDate]=(_mvOutByDate[mDate]||0)+mhCount;}
+      else if(toHere){_evts[mDate].in+=mhCount;if(mhCount>0)_mvInByDate[mDate]=(_mvInByDate[mDate]||0)+mhCount;}
     } else if(m.direction==='to_orchard'){
-      if(fromHere){delta-=mhCount;if(mhCount>0)_mvOutByDate[mDate]=(_mvOutByDate[mDate]||0)+mhCount;}
+      if(fromHere){_evts[mDate].out+=mhCount;if(mhCount>0)_mvOutByDate[mDate]=(_mvOutByDate[mDate]||0)+mhCount;}
     } else if(m.direction==='from_orchard'){
-      if(toHere){delta+=mhCount;if(mhCount>0)_mvInByDate[mDate]=(_mvInByDate[mDate]||0)+mhCount;}
+      if(toHere){_evts[mDate].in+=mhCount;if(mhCount>0)_mvInByDate[mDate]=(_mvInByDate[mDate]||0)+mhCount;}
     }
   });
 
   // Fallback: when a movement record's hive count resolved to 0 (e.g. alive_hives, pallets,
   // and singles were all missing but m.hives wasn't saved correctly), the auto-logged diary
-  // movement entry still captures hivesMoved correctly. Use it to fill the gap so a movement
-  // that clearly happened ("14 hives moved") actually affects the count.
-  // Only kicks in for the gap between what movement records already credited and what the
-  // diary entry says — prevents double-counting when records ARE correct.
+  // movement entry still captures hivesMoved correctly. Add the gap into the same date bucket
+  // so it is applied at the correct chronological position rather than after all movements.
   Object.keys(ROUNDS).forEach(rk=>{
     (STATE.entries[eKey(opName,site,rk)]||[]).forEach(e=>{
       if(!e._movement) return;
@@ -2457,17 +2456,25 @@ function anchoredHivesForSite(opName, site, cutoffDate){
       const isOut=comments.startsWith('MOVED OUT:')||comments.startsWith('MOVEMENT OUT:');
       const isIn=comments.startsWith('MOVED IN:')||comments.startsWith('MOVEMENT IN:');
       if(!isOut&&!isIn) return;
+      if(!_evts[eDate]) _evts[eDate]={out:0,in:0};
       if(isOut){
         const c=_mvOutByDate[eDate]||0;
-        if(c<hm){delta-=(hm-c);_mvOutByDate[eDate]=hm;}
+        if(c<hm){_evts[eDate].out+=(hm-c);_mvOutByDate[eDate]=hm;}
       } else {
         const c=_mvInByDate[eDate]||0;
-        if(c<hm){delta+=(hm-c);_mvInByDate[eDate]=hm;}
+        if(c<hm){_evts[eDate].in+=(hm-c);_mvInByDate[eDate]=hm;}
       }
     });
   });
 
-  return Math.max(0,anchorHives+delta);
+  // Process dates in chronological order: deduct outs first (floor at 0), then add ins.
+  let running=anchorHives;
+  Object.keys(_evts).sort().forEach(date=>{
+    running=Math.max(0,running-_evts[date].out);
+    running+=_evts[date].in;
+  });
+
+  return Math.max(0,running);
 }
 
 function replayHivesFromMovements(opName, site, cutoffDate){
