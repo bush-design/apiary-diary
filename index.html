@@ -1405,7 +1405,17 @@ async function pullFromSupabase(skipRender){
     // user-initiated sync (app boot, the "Force sync" button, coming back online) still refreshes
     // immediately, since there's no in-progress work to protect at those moments.
     if(!skipRender){
-      render();
+      // Don't tear down a screen that keeps its own local state — same reasoning as the
+      // realtime handler's guard above. The movements form (and any screen where the user
+      // is currently typing) stores its in-progress state in local JS variables, not STATE,
+      // so a full render() silently resets everything they haven't saved yet.
+      // STATE.entries is already updated above; fresh data appears the moment they navigate
+      // away (which triggers its own render), so skipping here loses nothing.
+      const _f=document.activeElement;
+      const _typing=_f&&['INPUT','TEXTAREA','SELECT'].includes(_f.tagName);
+      if(!_typing&&STATE.op!=='__movements__'){
+        render();
+      }
     }
   }catch(e){
     updateSyncDot('error');
