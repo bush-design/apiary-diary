@@ -400,13 +400,25 @@ function saveMovements(m){try{localStorage.setItem('apiary_movements',JSON.strin
 function movPallets(m){ return (parseInt(m.pallets)||0)+(m.half_pallet?0.5:0); }
 // Format a pallet count for display:  0→'0p'  0.5→'½p'  1→'1p'  1.5→'1½p'  2.5→'2½p'
 function fmtPal(p){ return (p%1===0.5?(Math.floor(p)||'')+'½':p)+'p'; }
-// Returns the number of hives represented by a movement record.
+// Returns the number of hives represented by a movement record FROM the perspective of the
+// DESTINATION (to_site / to_orchard): only alive hives actually arrive.
 // Priority: alive_hives (explicit field count) → hives (split-assigned) → pallets*4+singles (inferred).
 // ALWAYS use this instead of bare parseInt(m.alive_hives)||0 or ad-hoc inline formulas.
 function movHives(m){
   return (parseInt(m.alive_hives)||0)+(parseInt(m.dead_hives)||0)>0
     ?(parseInt(m.alive_hives)||0)
     :parseInt(m.hives)>0?parseInt(m.hives)
+    :(parseInt(m.pallets)||0)*4+(m.half_pallet?2:0)+Math.max(parseInt(m.singles)||0,(parseInt(m.doubles)||0)+(parseInt(m.singles_boxes)||0),(parseInt(m.pol_singles_count)||0)+(parseInt(m.pol_doubles_count)||0));
+}
+// Returns the total hives that physically LEFT the from_site — alive + dead.
+// Dead hives don't arrive at the destination (use movHives there), but they DO leave the
+// source yard.  When only pallets/singles are recorded (no alive/dead split), the full
+// pallet count is used unchanged — same as movHives — so this is a strict superset.
+function movHivesTotal(m){
+  const alive=parseInt(m.alive_hives)||0;
+  const dead=parseInt(m.dead_hives)||0;
+  if(alive+dead>0) return alive+dead;
+  return parseInt(m.hives)>0?parseInt(m.hives)
     :(parseInt(m.pallets)||0)*4+(m.half_pallet?2:0)+Math.max(parseInt(m.singles)||0,(parseInt(m.doubles)||0)+(parseInt(m.singles_boxes)||0),(parseInt(m.pol_singles_count)||0)+(parseInt(m.pol_doubles_count)||0));
 }
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1413,7 +1425,7 @@ async function pullFromSupabase(skipRender){
       // away (which triggers its own render), so skipping here loses nothing.
       const _f=document.activeElement;
       const _typing=_f&&['INPUT','TEXTAREA','SELECT'].includes(_f.tagName);
-      if(!_typing&&STATE.op!=='__movements__'){
+      if(!_typing&&STATE.op!=='__movements__'&&STATE.diaryView!=='form'){
         render();
       }
     }
@@ -2423,16 +2435,18 @@ function anchoredHivesForSite(opName, site, cutoffDate){
       console.warn('[HIVE DELTA SKIPPED] site='+site+' opName='+opName+' movement to_site='+m.to_site+' to_op='+m.to_op+' direction='+m.direction+' date='+m.date);
     }
     if(!fromHere&&!toHere) return;
-    // Use the SAME hive-count formula as opPolHives / opHivesOut in the summary panels.
-    const mhCount=movHives(m);
+    // FROM side: use movHivesTotal (alive + dead) — all hives that physically left the site.
+    // TO side: use movHives (alive only) — only alive hives arrive at the destination.
+    const mhOut=movHivesTotal(m);
+    const mhIn=movHives(m);
     if(!_evts[mDate]) _evts[mDate]={out:0,in:0};
     if(m.direction==='yard_yard'){
-      if(fromHere){_evts[mDate].out+=mhCount;if(mhCount>0)_mvOutByDate[mDate]=(_mvOutByDate[mDate]||0)+mhCount;}
-      else if(toHere){_evts[mDate].in+=mhCount;if(mhCount>0)_mvInByDate[mDate]=(_mvInByDate[mDate]||0)+mhCount;}
+      if(fromHere){_evts[mDate].out+=mhOut;if(mhOut>0)_mvOutByDate[mDate]=(_mvOutByDate[mDate]||0)+mhOut;}
+      else if(toHere){_evts[mDate].in+=mhIn;if(mhIn>0)_mvInByDate[mDate]=(_mvInByDate[mDate]||0)+mhIn;}
     } else if(m.direction==='to_orchard'){
-      if(fromHere){_evts[mDate].out+=mhCount;if(mhCount>0)_mvOutByDate[mDate]=(_mvOutByDate[mDate]||0)+mhCount;}
+      if(fromHere){_evts[mDate].out+=mhOut;if(mhOut>0)_mvOutByDate[mDate]=(_mvOutByDate[mDate]||0)+mhOut;}
     } else if(m.direction==='from_orchard'){
-      if(toHere){_evts[mDate].in+=mhCount;if(mhCount>0)_mvInByDate[mDate]=(_mvInByDate[mDate]||0)+mhCount;}
+      if(toHere){_evts[mDate].in+=mhIn;if(mhIn>0)_mvInByDate[mDate]=(_mvInByDate[mDate]||0)+mhIn;}
     }
   });
 
@@ -2489,16 +2503,17 @@ function replayHivesFromMovements(opName, site, cutoffDate){
   });
   let count=0;
   for(const m of mvs){
-    const mhCount=movHives(m);
+    const mhOut=movHivesTotal(m); // from side: alive + dead all leave
+    const mhIn=movHives(m);       // to side: only alive arrive
     const fromHere=m.from_site===site&&(m.from_op===opName||!m.from_op);
     const toHere=m.to_site===site&&(m.to_op===opName||!m.to_op);
     if(m.direction==='yard_yard'){
-      if(fromHere) count=Math.max(0,count-mhCount);
-      else if(toHere) count+=mhCount;
+      if(fromHere) count=Math.max(0,count-mhOut);
+      else if(toHere) count+=mhIn;
     } else if(m.direction==='to_orchard'){
-      if(fromHere) count=Math.max(0,count-mhCount); // yard loses hives to orchard
+      if(fromHere) count=Math.max(0,count-mhOut); // yard loses hives to orchard
     } else if(m.direction==='from_orchard'){
-      if(toHere) count+=mhCount; // yard gains hives back from orchard
+      if(toHere) count+=mhIn; // yard gains hives back from orchard
     }
   }
   return Math.max(0,count);
@@ -2698,7 +2713,11 @@ function renderOpSelector(){
       card.appendChild(statsDiv);
     }
     // ── Flagged sites on op card ──
-    const opSites=Object.values(op.yards).flatMap(y=>y.sites);
+    // Must use getYards(name) not op.yards — renamed and custom-added sites are only
+    // in the merged result. op.yards is the raw static definition and misses them,
+    // so flags on those sites would never appear here (same fix already applied above
+    // for the pollination hive count at line 2690).
+    const opSites=Object.values(getYards(name)).flatMap(y=>y.sites);
     const flaggedSites=opSites.filter(site=>getFlag(name,site)||getMatingCheckFlag(name,site));
     if(flaggedSites.length>0){
       const flagDiv=h('div',{style:{borderTop:'1px solid rgba(255,255,255,0.12)',paddingTop:'10px',marginTop: s.logged>0?'0':'0'}});
@@ -15623,7 +15642,7 @@ document.addEventListener('visibilitychange',async()=>{
     try{ subscribeRealtime(); }catch(e){} // cheap to re-subscribe; catches a silently-dropped channel
     await flushPending();
     const _fv=document.activeElement;
-    const _busyV=STATE.editing!==null||(_fv&&['INPUT','TEXTAREA','SELECT'].includes(_fv.tagName));
+    const _busyV=STATE.editing!==null||STATE.diaryView==='form'||(_fv&&['INPUT','TEXTAREA','SELECT'].includes(_fv.tagName));
     await pullFromSupabase(_busyV);
   }
   updateSyncDot('online');
@@ -15637,7 +15656,7 @@ document.addEventListener('visibilitychange',async()=>{
 setInterval(async()=>{
   if(document.hidden||!navigator.onLine||!_sbLoaded) return;
   const _f=document.activeElement;
-  const _busy=STATE.editing!==null||(_f&&['INPUT','TEXTAREA','SELECT'].includes(_f.tagName));
+  const _busy=STATE.editing!==null||STATE.diaryView==='form'||(_f&&['INPUT','TEXTAREA','SELECT'].includes(_f.tagName));
   try{ await pullFromSupabase(_busy); }catch(e){}
 },30000);
 
