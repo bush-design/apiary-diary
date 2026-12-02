@@ -10593,6 +10593,8 @@ function renderEntriesList(){
     if(tx) summaryPanel.appendChild(h('div',{style:{fontSize:'12px',color:'#c39bd3',marginTop:'6px','fontWeight':'600'}},'Tx: '+tx));
     const diseasesFound=mostRecentWithHives?.diseases;
     if(diseasesFound) summaryPanel.appendChild(h('div',{style:{fontSize:'12px',color:'#e24b4a',marginTop:'4px',fontWeight:'600'}},'⚠ '+diseasesFound));
+    if(mostRecentWithHives?.disease_checked==='1')
+      summaryPanel.appendChild(h('div',{style:{fontSize:'12px',color:'#7ecb8f',marginTop:'4px',fontWeight:'600'}},'✓ Full disease check'));
   }
   wrap.appendChild(summaryPanel);
 
@@ -10671,6 +10673,7 @@ function renderEntriesList(){
     if(entry._movement&&entry.hivesMoved)hl.appendChild(h('span',{style:{fontSize:'13px',color:'#666'}},entry.hivesMoved+' hives moved'));
     else if(!entry._movement&&entry.hives)hl.appendChild(h('span',{style:{fontSize:'13px',color:'#666'}},entry.hives+' hives'));
     if(entry.treatment)hl.appendChild(h('span',{style:{fontSize:'11px',background:'#f3e8ff',color:'#7a4fa8',borderRadius:'10px',padding:'2px 7px',fontWeight:'600'}},'Tx: '+entry.treatment));
+    if(entry.disease_checked==='1')hl.appendChild(h('span',{style:{fontSize:'11px',background:'#e6f2eb',color:'#2a6e40',borderRadius:'10px',padding:'2px 7px',fontWeight:'600'}},'✓ Full disease check'));
     {
       const byStr=entry.logged_by||(entry.logged_at||entry.saved_at?'':null);
       const ts=entry.logged_at||entry.saved_at||'';
@@ -11140,6 +11143,45 @@ function renderForm(){
     fc.appendChild(causeWrap);
 
     // Cause section always visible — no show/hide on dead count change
+  }
+
+  // Full disease check toggle — wide tap target, sits above Weak + Treatment
+  {
+    const isChecked=!!(vals.disease_checked==='1'||vals.disease_checked===true||vals.disease_checked==='true');
+    const dchkBtn=h('button',{type:'button',style:{
+      display:'flex',alignItems:'center',justifyContent:'space-between',
+      width:'100%',padding:'11px 14px',marginBottom:'8px',
+      borderRadius:'10px',cursor:'pointer',
+      border:`1.5px solid ${isChecked?'#3d7a4f':'#ddd'}`,
+      background:isChecked?'#e6f2eb':'#f8f8f6',
+      WebkitTapHighlightColor:'rgba(0,0,0,0)',userSelect:'none'
+    }});
+    const dchkLeft=h('div',{style:{display:'flex',alignItems:'center',gap:'9px'}});
+    const dchkDot=h('div',{style:{
+      width:'20px',height:'20px',borderRadius:'50%',flexShrink:'0',
+      border:`2px solid ${isChecked?'#3d7a4f':'#ccc'}`,
+      background:isChecked?'#3d7a4f':'transparent',
+      display:'flex',alignItems:'center',justifyContent:'center',
+      color:'#fff',fontSize:'12px',fontWeight:'700'
+    }},isChecked?'✓':'');
+    dchkLeft.appendChild(dchkDot);
+    dchkLeft.appendChild(h('span',{style:{fontSize:'13px',fontWeight:'700',color:isChecked?'#2a6e40':'#555'}},'Full disease check'));
+    dchkBtn.appendChild(dchkLeft);
+    dchkBtn.appendChild(h('span',{style:{fontSize:'12px',fontWeight:'600',color:isChecked?'#3d7a4f':'#bbb'}},isChecked?'Done':'Not done'));
+    dchkBtn.addEventListener('click',()=>{
+      const now=STATE.formVals.disease_checked==='1'?'':'1';
+      STATE.formVals.disease_checked=now;
+      const on=now==='1';
+      dchkBtn.style.border=`1.5px solid ${on?'#3d7a4f':'#ddd'}`;
+      dchkBtn.style.background=on?'#e6f2eb':'#f8f8f6';
+      dchkDot.style.border=`2px solid ${on?'#3d7a4f':'#ccc'}`;
+      dchkDot.style.background=on?'#3d7a4f':'transparent';
+      dchkDot.textContent=on?'✓':'';
+      dchkLeft.querySelector('span').style.color=on?'#2a6e40':'#555';
+      dchkBtn.lastChild.style.color=on?'#3d7a4f':'#bbb';
+      dchkBtn.lastChild.textContent=on?'Done':'Not done';
+    });
+    fc.appendChild(dchkBtn);
   }
 
   // Row 1: Weak + Treatment (side by side)
@@ -12280,6 +12322,8 @@ function renderEntriesList(){
     if(tx) summaryPanel.appendChild(h('div',{style:{fontSize:'12px',color:'#c39bd3',marginTop:'6px','fontWeight':'600'}},'Tx: '+tx));
     const diseasesFound=mostRecentWithHives?.diseases;
     if(diseasesFound) summaryPanel.appendChild(h('div',{style:{fontSize:'12px',color:'#e24b4a',marginTop:'4px',fontWeight:'600'}},'⚠ '+diseasesFound));
+    if(mostRecentWithHives?.disease_checked==='1')
+      summaryPanel.appendChild(h('div',{style:{fontSize:'12px',color:'#7ecb8f',marginTop:'4px',fontWeight:'600'}},'✓ Full disease check'));
   }
   wrap.appendChild(summaryPanel);
 
@@ -12358,6 +12402,7 @@ function renderEntriesList(){
     if(entry._movement&&entry.hivesMoved)hl.appendChild(h('span',{style:{fontSize:'13px',color:'#666'}},entry.hivesMoved+' hives moved'));
     else if(!entry._movement&&entry.hives)hl.appendChild(h('span',{style:{fontSize:'13px',color:'#666'}},entry.hives+' hives'));
     if(entry.treatment)hl.appendChild(h('span',{style:{fontSize:'11px',background:'#f3e8ff',color:'#7a4fa8',borderRadius:'10px',padding:'2px 7px',fontWeight:'600'}},'Tx: '+entry.treatment));
+    if(entry.disease_checked==='1')hl.appendChild(h('span',{style:{fontSize:'11px',background:'#e6f2eb',color:'#2a6e40',borderRadius:'10px',padding:'2px 7px',fontWeight:'600'}},'✓ Full disease check'));
     {
       const byStr=entry.logged_by||(entry.logged_at||entry.saved_at?'':null);
       const ts=entry.logged_at||entry.saved_at||'';
