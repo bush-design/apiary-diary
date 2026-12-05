@@ -1551,7 +1551,7 @@ function subscribeRealtime(){
         // counts as "in progress").
         const _focused=document.activeElement;
         const _typing=_focused&&['INPUT','TEXTAREA','SELECT'].includes(_focused.tagName);
-        if(!STATE.editing&&!_typing) render();
+        if(!STATE.editing&&!_typing&&STATE.diaryView!=='form'&&STATE.op!=='__movements__') render();
       }
     }
   }).subscribe();
@@ -15593,6 +15593,10 @@ function renderApp(){
 // ── Main render ───────────────────────────────────────────────────────────────
 function render(){
   const root=document.getElementById('root');
+  // Preserve scroll position so background syncs don't jump the page to the top.
+  // scrollingElement covers iOS Safari (document.body) and Android/desktop (documentElement).
+  const _scroller=document.scrollingElement||document.documentElement;
+  const _savedScroll=_scroller.scrollTop||window.pageYOffset||0;
   try{
     root.innerHTML='';
     root.appendChild(renderApp());
@@ -15610,6 +15614,9 @@ function render(){
       root.textContent='Something went wrong loading this screen. Please close and reopen the app. ('+(err&&err.message||'unknown error')+')';
     }
   }
+  // Restore scroll after the new DOM is in place. rAF ensures the browser has
+  // committed the layout so scrollTo actually lands where we ask it to.
+  if(_savedScroll>0) requestAnimationFrame(()=>_scroller.scrollTop=_savedScroll);
   document.querySelectorAll('.sync-dot').forEach(d=>{d.className='sync-dot '+STATE.syncStatus;});
   // Always re-show name prompt if not set
   if(!STATE.userName){
