@@ -2208,15 +2208,17 @@ function calcSummary(opName, cutoffDate){
     // visit — picking each independently (whichever entry most recently happened to record that
     // one field) lets them drift apart when a visit records hives but skips the box count, which
     // is exactly what was making fleet-wide doubles+singles fail to reconcile with total hives.
+    // For the fleet hive TOTAL: include movement entries so an edited movement count flows through.
     const mostRecentWithHives=allSiteEntries.find(e=>e.hives!==undefined&&e.hives!==null&&e.hives!=='')||null;
-    // Use diary-anchored replay for the hive count — last real diary visit as the anchor,
-    // movement record deltas applied on top.  This means movements never cause fleet drift.
+    // For box-count fields (singles/doubles/light/weak): use the most recent REAL diary entry
+    // so a movement entry (which only carries a hives count) doesn't zero out box counts.
+    const mostRecentRealWithHives=allSiteEntries.find(e=>!e._movement&&e.hives!==undefined&&e.hives!==null&&e.hives!=='')||null;
     const lastVal=k=>{
       if(HIVE_FIELDS_LV.includes(k)){
-        // hives always comes from the anchor+delta function so movements can't cause drift
-        if(k==='hives') return anchoredHivesForSite(opName,site,cutoffDate);
-        if(!mostRecentWithHives) return 0;
-        const raw=mostRecentWithHives[k];
+        // hives: use the most recent entry including movements so edits reflect immediately
+        if(k==='hives') return mostRecentWithHives?parseInt(mostRecentWithHives.hives)||0:anchoredHivesForSite(opName,site,cutoffDate);
+        if(!mostRecentRealWithHives) return 0;
+        const raw=mostRecentRealWithHives[k];
         return (raw===undefined||raw===null||raw==='')?0:(parseInt(raw)||0);
       }
       if(BOX_FIELDS.includes(k)){
@@ -8896,7 +8898,9 @@ function renderRoundTable(op){
   // Build table
   let _rTblZoom=parseFloat((()=>{try{return localStorage.getItem('roundTableZoom');}catch(e){return null;}})() || '1');
   _rTblZoom=Math.max(0.4,Math.min(1.5,_rTblZoom));
-  const tableWrap=h('div',{style:{overflowX:'auto',borderRadius:'10px',border:'.5px solid #ddd',marginBottom:'10px',WebkitOverflowScrolling:'touch'}});
+  // overflow:'auto' on both axes keeps horizontal scroll working AND lets position:sticky on
+  // thead cells actually stick — overflow-x:auto alone breaks sticky in all major browsers.
+  const tableWrap=h('div',{style:{overflow:'auto',maxHeight:'calc(100svh - 300px)',borderRadius:'10px',border:'.5px solid #ddd',marginBottom:'10px',WebkitOverflowScrolling:'touch'}});
   const tbl=h('table',{style:{borderCollapse:'collapse',width:'100%',minWidth:Math.max(360,cols.length*90)+'px',fontSize:'13px',zoom:String(_rTblZoom)}});
   const thead=h('thead',null);
   const hdrRow=h('tr',{style:{background:'#f4f4f2',borderBottom:'1.5px solid #ddd'}});
