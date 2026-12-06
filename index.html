@@ -2188,7 +2188,12 @@ function calcSummary(opName, cutoffDate){
     // For each field, use the most recent entry that actually has a value for it
     // This prevents empty fields in a new entry zeroing out previous counts
     const allSiteEntries=Object.keys(ROUNDS).flatMap(rk=>(STATE.entries[eKey(opName,site,rk)]||[]).filter(e=>!cutoffDate||e.date<=cutoffDate)).sort((a,b)=>{const dc=(b.date||'').localeCompare(a.date||'');return dc!==0?dc:(b.logged_at||b.saved_at||'').localeCompare(a.logged_at||a.saved_at||'');});
-    const HIVE_FIELDS_LV=['hives','dead','singles','doubles','light','weak','alive_hives','dead_hives'];
+    // alive_hives/dead_hives are movement-record fields (hives loaded on a truck, not a site's
+    // current state) — they are NOT in the anchor group and fall through to the independent
+    // backwards search below, which correctly finds the most recent movement that set them.
+    // hives/dead/singles/doubles/light/weak ARE site-state composition fields and must all
+    // come from the same anchor entry so they stay consistent with each other.
+    const HIVE_FIELDS_LV=['hives','dead','singles','doubles','light','weak'];
     // Only lids_floors wants "most recent non-zero" (a maintenance item genuinely may not have
     // been checked this visit). singles/doubles/light/weak respect an explicit 0 — a hive count
     // that correctly records no doubles left shouldn't be skipped for an older stale number.
