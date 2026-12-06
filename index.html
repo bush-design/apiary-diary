@@ -2210,16 +2210,26 @@ function calcSummary(opName, cutoffDate){
     // is exactly what was making fleet-wide doubles+singles fail to reconcile with total hives.
     // For the fleet hive TOTAL: include movement entries so an edited movement count flows through.
     const mostRecentWithHives=allSiteEntries.find(e=>e.hives!==undefined&&e.hives!==null&&e.hives!=='')||null;
-    // For box-count fields (singles/doubles/light/weak): use the most recent REAL diary entry
-    // so a movement entry (which only carries a hives count) doesn't zero out box counts.
-    const mostRecentRealWithHives=allSiteEntries.find(e=>!e._movement&&e.hives!==undefined&&e.hives!==null&&e.hives!=='')||null;
     const lastVal=k=>{
       if(HIVE_FIELDS_LV.includes(k)){
         // hives: use the most recent entry including movements so edits reflect immediately
         if(k==='hives') return mostRecentWithHives?parseInt(mostRecentWithHives.hives)||0:anchoredHivesForSite(opName,site,cutoffDate);
-        if(!mostRecentRealWithHives) return 0;
-        const raw=mostRecentRealWithHives[k];
-        return (raw===undefined||raw===null||raw==='')?0:(parseInt(raw)||0);
+        // singles/doubles/light/weak/etc: search all entries including movement entries.
+        // Movement entries carry updated remaining box counts after a move — they're more
+        // accurate than reaching back to a stale pre-movement diary entry.
+        // '' on a movement entry = 0 of that box type remain after the move; stop here.
+        // '' on a real diary entry = field not updated that visit; keep searching back.
+        for(const e of allSiteEntries){
+          const raw=e[k];
+          if(raw===undefined||raw===null) continue;
+          if(raw===''){
+            if(e._movement) return 0; // movement zeroed this box type out
+            continue; // real entry left it blank this visit — not updated
+          }
+          const v=parseInt(raw);
+          if(!isNaN(v)) return v; // includes explicit 0 from a real diary entry
+        }
+        return 0;
       }
       if(BOX_FIELDS.includes(k)){
         // Only use the most recent entry — gaps mean boxes came off this season
@@ -8821,7 +8831,11 @@ function renderRoundTable(op){
             // Season-specific: use selected round only (Live skips this branch — it shows true current state across all rounds)
             row[f.k]=parseInt(sorted.find(e=>{const v=parseInt(e[f.k]);return !isNaN(v)&&v>0;})?.[f.k])||0;
           } else {
-            row[f.k]=parseInt(allRoundEntries.find(e=>{const v=parseInt(e[f.k]);return !isNaN(v)&&v>0;})?.[f.k])||0;
+            // Live mode: include movement entries so post-movement doubles/singles/etc. reflect correctly.
+            // Movement entries carry updated box counts (remaining after a move), so the most recent
+            // movement entry for a site has the correct current doubles/singles/light count.
+            const _liveSearch=isLive?_allWithMov_t:allRoundEntries;
+            row[f.k]=parseInt(_liveSearch.find(e=>{const v=parseInt(e[f.k]);return !isNaN(v)&&v>0;})?.[f.k])||0;
           }
         });
       });
@@ -13542,50 +13556,50 @@ function renderMovementsScreen(){
             splitForm.appendChild(destSel);
           }
 
-          // Assignment input — pallets default, toggle to hive count
+          // Assignment input — explicit format matching the sketch:
+          //   [ Hives ]
+          //   [ Singles ] [ Doubles ]
+          //   [ Pallets ] [ Individuals ]
           const rem2=remaining(p);
-          let useHives=false;
           const splitInputArea=h('div',{style:{marginBottom:'6px'}});
-
-          // Pallets input (DEFAULT)
-          const psWrap=h('div',null);
-          const psGrid=h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'4px'}});
-          const splitPalInp=h('input',{type:'number',inputmode:'numeric',min:'0',placeholder:'0',style:{flex:'1',padding:'7px 8px',border:'1px solid #9b59b6',borderRadius:'6px',fontSize:'18px',fontWeight:'800',background:'#fafafa',boxSizing:'border-box',textAlign:'center'}});
-          psGrid.appendChild(splitPalInp);
-          psGrid.appendChild(h('span',{style:{fontSize:'13px',color:'#888',flexShrink:'0'}},'pallets'));
-          let spHalf=false;
-          const spHalfBtn=h('button',{type:'button',style:{padding:'6px 10px',borderRadius:'20px',border:'1.5px solid #ddd',background:'#fff',fontSize:'12px',cursor:'pointer',color:'#aaa',fontWeight:'700',flexShrink:'0',whiteSpace:'nowrap'}},'+½');
-          spHalfBtn.addEventListener('click',()=>{spHalf=!spHalf;spHalfBtn.style.background=spHalf?movColor:'#fff';spHalfBtn.style.color=spHalf?'#fff':'#aaa';spHalfBtn.style.border=spHalf?`1.5px solid ${movColor}`:'1.5px solid #ddd';});
-          psGrid.appendChild(spHalfBtn);
-          psWrap.appendChild(psGrid);
-          splitInputArea.appendChild(psWrap);
-
-          // Hive count input (hidden by default)
-          const hiveWrap=h('div',{style:{display:'none'}});
-          const splitHiveInp=h('input',{type:'number',inputmode:'numeric',min:'1',max:String(rem2),placeholder:String(rem2),style:{width:'100%',padding:'7px 8px',border:'1px solid #9b59b6',borderRadius:'6px',fontSize:'15px',background:'#fafafa',boxSizing:'border-box',fontWeight:'700'}});
-          splitHiveInp.value=rem2;
-          hiveWrap.appendChild(h('label',{style:{fontSize:'10px',color:'#9b59b6',textTransform:'uppercase',letterSpacing:'.04em',fontWeight:'700',display:'block',marginBottom:'3px'}},`Hives (${rem2} remaining)`));
-          hiveWrap.appendChild(splitHiveInp);
-          splitInputArea.appendChild(hiveWrap);
-
-          // Toggle
-          const toggleBtn=h('button',{type:'button',style:{fontSize:'10px',color:movColor,background:'none',border:'none',cursor:'pointer',fontWeight:'600',padding:'0',marginTop:'4px',display:'block'}},'Switch to hive count');
-          toggleBtn.addEventListener('click',()=>{
-            useHives=!useHives;
-            psWrap.style.display=useHives?'none':'block';
-            hiveWrap.style.display=useHives?'block':'none';
-            toggleBtn.textContent=useHives?'Switch to pallets':'Switch to hive count';
-          });
-          splitInputArea.appendChild(toggleBtn);
+          function mkSplitInp(placeholder,color){
+            return h('input',{type:'number',inputmode:'numeric',min:'0',placeholder:placeholder,style:{width:'100%',padding:'8px',border:'1px solid '+(color||'#ddd'),borderRadius:'6px',fontSize:'16px',fontWeight:'700',background:'#fafafa',boxSizing:'border-box',textAlign:'center'}});
+          }
+          // Hives row
+          splitInputArea.appendChild(h('div',{style:{fontSize:'10px',color:'#9b59b6',textTransform:'uppercase',letterSpacing:'.04em',fontWeight:'700',marginBottom:'4px'}},`Hives going here (${rem2} remaining)`));
+          const splitHiveInp=mkSplitInp(String(rem2),'#9b59b6');
+          splitHiveInp.style.fontSize='22px';splitHiveInp.style.fontWeight='800';splitHiveInp.style.padding='10px';splitHiveInp.style.border='2px solid #9b59b6';splitHiveInp.style.marginBottom='8px';
+          splitInputArea.appendChild(splitHiveInp);
+          // Singles | Doubles row
+          splitInputArea.appendChild(h('div',{style:{fontSize:'10px',color:'#888',textTransform:'uppercase',letterSpacing:'.04em',marginBottom:'4px'}},'Box type'));
+          const compGrid=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px',marginBottom:'8px'}});
+          const sdWrap=(label)=>{const w=h('div');w.appendChild(h('label',{style:{fontSize:'10px',color:'#555',display:'block',marginBottom:'3px',textAlign:'center'}},label));return w;};
+          const singWrap=sdWrap('Singles');const splitSingInp=mkSplitInp('0');singWrap.appendChild(splitSingInp);compGrid.appendChild(singWrap);
+          const dblWrap=sdWrap('Doubles');const splitDblInp=mkSplitInp('0');dblWrap.appendChild(splitDblInp);compGrid.appendChild(dblWrap);
+          splitInputArea.appendChild(compGrid);
+          // Pallets | Individuals row
+          splitInputArea.appendChild(h('div',{style:{fontSize:'10px',color:'#888',textTransform:'uppercase',letterSpacing:'.04em',marginBottom:'4px'}},'Transport'));
+          const fmtGrid=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px',marginBottom:'4px'}});
+          const palWrap=sdWrap('Pallets');const splitPalInp=mkSplitInp('0');palWrap.appendChild(splitPalInp);fmtGrid.appendChild(palWrap);
+          const indvWrap=sdWrap('Individuals');const splitIndvInp=mkSplitInp('0');indvWrap.appendChild(splitIndvInp);fmtGrid.appendChild(indvWrap);
+          splitInputArea.appendChild(fmtGrid);
           splitForm.appendChild(splitInputArea);
 
           function getSplitHives(){
-            if(useHives) return parseInt(splitHiveInp.value)||0;
-            return(parseInt(splitPalInp.value)||0)*4+(spHalf?2:0);
+            const direct=parseInt(splitHiveInp.value)||0;
+            if(direct>0) return direct;
+            // Compute from pallets + individuals if hives not entered
+            return (parseInt(splitPalInp.value)||0)*4+(parseInt(splitIndvInp.value)||0);
           }
           function getSplitDesc(){
-            if(useHives) return getSplitHives()+' hives';
-            return (parseInt(splitPalInp.value)||0)+(spHalf?'½':'')+'p';
+            const sh=getSplitHives();
+            const dbl=parseInt(splitDblInp.value)||0;
+            const sing=parseInt(splitSingInp.value)||0;
+            const pal=parseInt(splitPalInp.value)||0;
+            const indv=parseInt(splitIndvInp.value)||0;
+            const fmtParts=[];if(pal>0)fmtParts.push(pal+'p');if(indv>0)fmtParts.push(indv+' indiv');
+            const compParts=[];if(dbl>0)compParts.push(dbl+' doubles');if(sing>0)compParts.push(sing+' singles');
+            return sh+' hive'+(sh!==1?'s':'')+(fmtParts.length?' · '+fmtParts.join('+'):'')+(compParts.length?' ('+compParts.join(', ')+')':'');
           }
 
           const assignBtnRow=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'6px'}});
@@ -13610,7 +13624,7 @@ function renderMovementsScreen(){
                 }
               }
               if(!p.splits)p.splits=[];
-              p.splits.push({dest,dest_op:destOp,hives:sh,desc:getSplitDesc()});
+              p.splits.push({dest,dest_op:destOp,hives:sh,desc:getSplitDesc(),doubles:splitDblInp.value,singles_boxes:splitSingInp.value,pallets:splitPalInp.value,individuals:splitIndvInp.value});
               // Clear saved dest if nothing remains after this assign
               if(remaining(p)-sh<=0) p._splitDest=null;
               renderPickups();
@@ -13757,14 +13771,11 @@ function renderMovementsScreen(){
                   const isOutMov=loadDirection.val==='to_orchard';
                   const isYYMov=loadDirection.val==='yard_yard';
                   const isOOMov=loadDirection.val==='orchard_orchard';
-                  // Scale pallet/singles/alive/dead proportionally to this split's hive count.
-                  // Without this, every split would carry the full pickup count — a 16-hive pickup
-                  // split 8/8 would log 16 to each orchard AND deduct 16 twice from the source yard.
+                  // Use the split's explicit values — entered directly on the assignment form.
+                  // No proportional guessing: Em's format requires explicit Hives/Doubles/Singles/Pallets/Individuals per split.
+                  // For dead hives (not on the form yet), scale proportionally as a fallback.
                   const fullHives=totalHivesForPickup(p)||1;
                   const splitFrac=s.hives/fullHives;
-                  const splitPallets=Math.round((parseInt(p.pallets)||0)*splitFrac);
-                  const splitSingles=Math.round((parseInt(p.singles)||0)*splitFrac);
-                  const splitAlive=p.alive_hives?String(Math.round(parseInt(p.alive_hives)*splitFrac)):'';
                   const splitDead=p.dead_hives?String(Math.round(parseInt(p.dead_hives)*splitFrac)):'';
                   const mov={
                     direction:loadDirection.val,
@@ -13781,13 +13792,13 @@ function renderMovementsScreen(){
                     to_site:(!isOutMov&&!isOOMov)?s.dest:'',
                     to_op:(!isOutMov&&!isOOMov)?s.dest_op:'',
                     source_yard:s.source_yard||'',
-                    pallets:String(splitPallets),
-                    singles:String(splitSingles),
-                    half_pallet:splitFrac>=1?(p.half_pallet||false):false,
-                    doubles:p.doubles||'',
-                    singles_boxes:p.singles_boxes||'',
+                    pallets:s.pallets||'',
+                    singles:s.individuals||'',
+                    half_pallet:false,
+                    doubles:s.doubles||'',
+                    singles_boxes:s.singles_boxes||'',
                     light:p.light||'',
-                    alive_hives:splitAlive,
+                    alive_hives:String(s.hives),
                     dead_hives:splitDead,
                     pol_singles_count:p.pol_singles_count||'',
                     pol_doubles_count:p.pol_doubles_count||'',
@@ -14333,36 +14344,20 @@ function renderMovementsScreen(){
         showToast('Loaded '+(yardState.hives||0)+' alive, '+(yardState.dead||0)+' dead from the yard');
       });
 
-      // Suggests Doubles/Singles/Light/Alive/Dead based on the source yard's real numbers and
-      // however many pallets/singles are currently entered — re-run whenever either changes.
-      // Stops overwriting anything the person has actually typed into these fields themselves.
+      // Shows yard numbers as placeholder hints in the pickup form fields — reference only.
+      // Does NOT write actual values into inputs or pickupData; the user enters what's on the truck.
       function refreshCompositionFromYard(){
-        if(compositionTouched) return;
         if(!(pickupData.site&&pickupData.op)) return;
         const yardState=getSiteHiveState(pickupData.op,pickupData.site,null);
-        // Compare against ALIVE hives only — dead hives aren't loaded onto a truck, so
-        // including them in the total made a genuine whole-yard move (all alive hives) fall
-        // just short of the comparison whenever any dead hives existed, wrongly getting treated
-        // as a partial move and defaulting to all-doubles instead of the yard's real composition.
-        const yardTotal=yardState.hives||0;
-        const truckCapacity=(parseInt(pickupData.pallets)||0)*4+(pickupData.half_pallet?2:0)+(parseInt(pickupData.singles)||0);
-        const isWholeMove=yardTotal>0&&truckCapacity>=yardTotal;
-        let sDoubles,sSingles,sLight,sAlive,sDead;
-        if(isWholeMove){
-          sDoubles=yardState.doubles||'';sSingles=yardState.singles||'';sLight=yardState.light||'';
-          sAlive=yardState.hives||'';sDead=yardState.dead||'';
-        } else if(truckCapacity>0){
-          sDoubles=truckCapacity;sSingles='';sLight='';
-          sAlive=truckCapacity;sDead='';
-        } else {
-          sDoubles='';sSingles='';sLight='';sAlive='';sDead='';
+        // Update placeholders as reference hints (never overwrite user-entered values)
+        if(!compositionTouched){
+          dblInp.placeholder=yardState.doubles>0?String(yardState.doubles):'0';
+          singBoxInp.placeholder=yardState.singles>0?String(yardState.singles):'0';
         }
-        pickupData.doubles=sDoubles;dblInp.value=String(sDoubles||'');
-        pickupData.singles_boxes=sSingles;singBoxInp.value=String(sSingles||'');
-        pickupData.light=sLight;
-        hiveInputs.alive_hives.value=sAlive;pickupData.alive_hives=sAlive;
-        hiveInputs.dead_hives.value=sDead;pickupData.dead_hives=sDead;
-        updateHiveTotal();
+        if(!aliveTouched){
+          if(hiveInputs.alive_hives) hiveInputs.alive_hives.placeholder=yardState.hives>0?String(yardState.hives):'';
+          if(hiveInputs.dead_hives) hiveInputs.dead_hives.placeholder=yardState.dead>0?String(yardState.dead):'';
+        }
       }
       if(isOut||isYY) refreshCompositionFromYard();
       // Re-suggest whenever the truck space changes too, not just when the yard is picked
