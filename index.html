@@ -9049,7 +9049,7 @@ function renderOverviewTab(){
         style:{padding:'5px 13px',borderRadius:'20px',fontSize:'12px',fontWeight:'700',cursor:'pointer',
           background:active?'#333':'transparent',color:active?'#fff':'#aaa',
           border:'1.5px solid '+(active?'#333':'#ddd')},
-        onClick:()=>setState({overviewMode:k,tableRound:STATE.tableRound||'queen'})
+        onClick:()=>setState({overviewMode:k,tableRound:STATE.tableRound||'live'})
       },l);
       tglRow.appendChild(btn);
     });
