@@ -1546,12 +1546,11 @@ function subscribeRealtime(){
       if(newSaved>=currSaved){
         STATE.entries[entry_key]=data;
         saveLocal(STATE.entries);
-        // Refresh the view so the new entry is visible — but only when no diary
-        // form is open AND no input/textarea is currently focused (typing anywhere
-        // counts as "in progress").
-        const _focused=document.activeElement;
-        const _typing=_focused&&['INPUT','TEXTAREA','SELECT'].includes(_focused.tagName);
-        if(!STATE.editing&&!_typing&&STATE.diaryView!=='form'&&STATE.op!=='__movements__') render();
+        // No render() here — a push can arrive at any moment and a full render() tears
+        // down and rebuilds the entire app, resetting any open form, modal, or scroll
+        // position the user is in the middle of. The data is now correct in STATE and
+        // localStorage; the UI catches up the next time the user navigates naturally.
+        // (All other push branches above already follow this same no-render rule.)
       }
     }
   }).subscribe();
