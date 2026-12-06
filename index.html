@@ -2300,7 +2300,7 @@ function calcSummary(opName, cutoffDate){
 // now" reading should stick, not be skipped in favor of an older non-zero count).
 function getSiteBreederCount(op, site, cutoffDate){
   const allEntries=Object.keys(ROUNDS)
-    .flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>!e._movement&&(!cutoffDate||e.date<=cutoffDate)))
+    .flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>(!cutoffDate||e.date<=cutoffDate)))
     .sort((a,b)=>{
       const dc=(b.date||'').localeCompare(a.date||'');
       return dc!==0?dc:(b.logged_at||b.saved_at||'').localeCompare(a.logged_at||a.saved_at||'');
@@ -2324,7 +2324,7 @@ function getSiteBreederCount(op, site, cutoffDate){
 // of a new hand-rolled version, so this can't quietly drift out of sync again.
 function getSiteFieldAnyRound(op, site, fieldKey, cutoffDate){
   const allEntries=Object.keys(ROUNDS)
-    .flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>!e._movement&&(!cutoffDate||e.date<=cutoffDate)))
+    .flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>(!cutoffDate||e.date<=cutoffDate)))
     .sort((a,b)=>{
       const dc=(b.date||'').localeCompare(a.date||''); // date is primary — an edited old entry shouldn't outrank a genuinely newer one
       if(dc!==0) return dc;
@@ -8672,7 +8672,8 @@ function showSplitsEditModal(record,op,onSave){
 }
 
 function renderRoundTable(op){
-  const roundKey=STATE.tableRound||'queen';
+  const roundKey=STATE.tableRound||'live';
+  const isLive=roundKey==='live';
   const yards=getYards(op);
   const accent=OPERATIONS[op]?.accent||'#333';
   const wrap=h('div',null);
@@ -8686,6 +8687,11 @@ function renderRoundTable(op){
       onClick:()=>setState({tableRound:rk})},r.short);
     roundRow.appendChild(btn);
   });
+  // Live button — shows most recent data across ALL rounds (current fleet state)
+  {const liveColor='#2e7d32';const active=isLive;
+  const btn=h('button',{style:{padding:'6px 14px',borderRadius:'20px',background:active?liveColor:'transparent',color:active?'#fff':liveColor,border:'1.5px solid '+liveColor,fontSize:'12px',fontWeight:'700',cursor:'pointer',whiteSpace:'nowrap',flexShrink:'0'},
+    onClick:()=>setState({tableRound:'live'})},'Live');
+  roundRow.appendChild(btn);}
   wrap.appendChild(roundRow);
 
   // Section tabs (multi-select)
@@ -8763,13 +8769,14 @@ function renderRoundTable(op){
   const rows=[];
   Object.entries(yards).forEach(([batchName,batchData])=>{
     batchData.sites.forEach(site=>{
-      const entries=(STATE.entries[eKey(op,site,roundKey)]||[]).filter(e=>!e._movement);
-      const sorted=entries.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
       // For non-cumulative fields, search across ALL rounds — same as site summary.
       // This means a nucs_needed value recorded in Summer shows in the Autumn table view.
       const allRoundEntries=Object.keys(ROUNDS)
         .flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>!e._movement))
         .sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.logged_at||b.saved_at||'').localeCompare(a.logged_at||a.saved_at||''));
+      // Live mode uses all-round entries as the base; season modes filter to selected round.
+      const entries=isLive?allRoundEntries:(STATE.entries[eKey(op,site,roundKey)]||[]).filter(e=>!e._movement);
+      const sorted=isLive?allRoundEntries:entries.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
       const hives=anchoredHivesForSite(op,site,null);
       const latestWithData=(sections.length===1&&anyHiveSection)
         ?(sorted.find(e=>parseInt(e.hives)>0)||sorted[0]||null)
@@ -8779,19 +8786,36 @@ function renderRoundTable(op){
       const row={site,batchName,hives,date:latestWithData?.date||anyRoundLatest?.date||null,
         visited:allRoundEntries.length>0,hasData:(anyHiveSection?hives>0:false)||!!latestWithData||!!anyRoundLatest};
       const seenRowKeys=new Set(['hives','dead']);
+      // Hive-structure fields must stay round-specific: a site that was doubles in Summer and
+      // singles in Spring/Autumn should show 0 doubles in the Autumn table, not the stale Summer
+      // value. Cross-round lookup is only safe for demand/state fields (nucs_needed, QR, etc.)
+      // whose values carry meaning regardless of which season they were recorded in.
+      const HIVE_STRUCT_KEYS=new Set(['singles','doubles','light','weak','lids_floors','check',
+        'pol_pallet','part_pallet','pol_singles','pol_bc','pol_doubles','carrot',
+        'fd_on','fd_second_on','fd_third_on','on_34','on_34_second','on_34_third',
+        'fd_harv','harv_34','honeycomb_fd','honeycomb_hd','best_hive_boxes',
+        'hives_fed','litres_fed','honey_hives_fed','pollen_hives_fed','pollen_amount']);
       sections.forEach(sec=>{
         sec.fields.forEach(f=>{
           if(seenRowKeys.has(f.k)) return;
           seenRowKeys.add(f.k);
           // Cumulative fields: sum across entries in the selected round only.
           // Treatment: most recent non-empty string across ALL rounds.
-          // All other non-cumulative numeric fields: most recent non-zero value across ALL
-          // rounds — same as the site summary, so the table never disagrees with it.
-          row[f.k]=CUM_FIELDS.has(f.k)
-            ?entries.reduce((a,e)=>a+(parseInt(e[f.k])||0),0)
-            :(f.k==='treatment'
-              ?(allRoundEntries.find(e=>e.treatment&&e.treatment!=='')?.treatment||'')
-              :(parseInt(allRoundEntries.find(e=>{const v=parseInt(e[f.k]);return !isNaN(v)&&v>0;})?.[f.k])||0));
+          // Hive-structure fields (singles, doubles, boxes, harvest etc.): most recent non-zero
+          // value from the SELECTED ROUND only — box config is season-specific and stale summer
+          // values must not bleed into the autumn table.
+          // All other non-cumulative state fields (nucs_needed, QR, virgin, breeders, etc.):
+          // most recent non-zero value across ALL rounds so off-season entries are visible.
+          if(CUM_FIELDS.has(f.k)){
+            row[f.k]=entries.reduce((a,e)=>a+(parseInt(e[f.k])||0),0);
+          } else if(f.k==='treatment'){
+            row[f.k]=allRoundEntries.find(e=>e.treatment&&e.treatment!=='')?.treatment||'';
+          } else if(HIVE_STRUCT_KEYS.has(f.k)&&!isLive){
+            // Season-specific: use selected round only (Live skips this branch — it shows true current state across all rounds)
+            row[f.k]=parseInt(sorted.find(e=>{const v=parseInt(e[f.k]);return !isNaN(v)&&v>0;})?.[f.k])||0;
+          } else {
+            row[f.k]=parseInt(allRoundEntries.find(e=>{const v=parseInt(e[f.k]);return !isNaN(v)&&v>0;})?.[f.k])||0;
+          }
         });
       });
       if(anyHiveSection){
@@ -10705,8 +10729,6 @@ function renderEntriesList(){
     let cat2=0,cac2=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(cbd2[n]);if(!isNaN(v)&&v>0){cat2+=n*v;cac2+=v;}});
     if(cac2>0){const cavg2=Math.round(cat2/cac2);const cbg=cavg2<=2?'#e24b4a':cavg2<=5?'#ef9f27':cavg2<=7?'#c8b400':'#3d7a4f';hl.appendChild(h('div',{style:{width:'22px',height:'22px',borderRadius:'50%',background:cbg,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:'11px',flexShrink:'0'}},cavg2));}
     hdr.appendChild(hl);
-    // Edit pencil — tappable directly in the header without expanding the entry first
-    {const ep=h('button',{type:'button',style:{background:'none',border:'none',padding:'4px 6px',cursor:'pointer',color:'#bbb',fontSize:'15px',flexShrink:'0',WebkitTapHighlightColor:'rgba(0,0,0,0)',lineHeight:'1'}},'✏');const _openEdit=ev=>{ev.preventDefault();ev.stopPropagation();setState({round:rk,diaryView:'form',editing:idx,editingOriginalRound:rk,formVals:{...entry}});};ep.addEventListener('click',_openEdit);ep.addEventListener('touchend',_openEdit,{passive:false});hdr.appendChild(ep);}
     const chev=h('span',{style:{color:'#bbb',fontSize:'16px',flexShrink:'0'}},'▼');
     hdr.appendChild(chev);
     const body=h('div',{className:'entry-body'});
@@ -12436,8 +12458,6 @@ function renderEntriesList(){
     let cat2=0,cac2=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(cbd2[n]);if(!isNaN(v)&&v>0){cat2+=n*v;cac2+=v;}});
     if(cac2>0){const cavg2=Math.round(cat2/cac2);const cbg=cavg2<=2?'#e24b4a':cavg2<=5?'#ef9f27':cavg2<=7?'#c8b400':'#3d7a4f';hl.appendChild(h('div',{style:{width:'22px',height:'22px',borderRadius:'50%',background:cbg,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:'11px',flexShrink:'0'}},cavg2));}
     hdr.appendChild(hl);
-    // Edit pencil — tappable directly in the header without expanding the entry first
-    {const ep=h('button',{type:'button',style:{background:'none',border:'none',padding:'4px 6px',cursor:'pointer',color:'#bbb',fontSize:'15px',flexShrink:'0',WebkitTapHighlightColor:'rgba(0,0,0,0)',lineHeight:'1'}},'✏');const _openEdit=ev=>{ev.preventDefault();ev.stopPropagation();setState({round:rk,diaryView:'form',editing:idx,editingOriginalRound:rk,formVals:{...entry}});};ep.addEventListener('click',_openEdit);ep.addEventListener('touchend',_openEdit,{passive:false});hdr.appendChild(ep);}
     const chev=h('span',{style:{color:'#bbb',fontSize:'16px',flexShrink:'0'}},'▼');
     hdr.appendChild(chev);
     const body=h('div',{className:'entry-body'});
