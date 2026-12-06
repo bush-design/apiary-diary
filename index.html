@@ -10397,8 +10397,13 @@ function renderEntriesList(){
   const latestReal=allSiteEntries[0]||null;
   const days=latestReal?daysBetween(latestReal.date):null;
 
-  // Current hive count — single shared implementation, see computeCurrentHivesForSite.
-  const currentHives=computeCurrentHivesForSite(op,site);
+  // Current hive count — use lv('hives') which reads from allSiteEntriesWithMov (includes
+  // movement entries carrying their accurate post-move absolute hives count). This means
+  // editing any entry — movement or regular — that updates hives will immediately update the
+  // summary. anchoredHivesForSite (used for fleet math in overview/table) skips movement diary
+  // entries, so it can't respond to edits on those entries; the site diary display doesn't need
+  // that multi-device safety margin since it's reading freshly-rendered STATE directly.
+  const currentHives=lv('hives')||computeCurrentHivesForSite(op,site);
   const allMovements=loadMovements();
   const latestDiaryDate2=allSiteEntries[0]?.date||'';
   const movementEntries=Object.keys(ROUNDS).flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>e._movement)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
@@ -12131,8 +12136,13 @@ function renderEntriesList(){
   const latestReal=allSiteEntries[0]||null;
   const days=latestReal?daysBetween(latestReal.date):null;
 
-  // Current hive count — single shared implementation, see computeCurrentHivesForSite.
-  const currentHives=computeCurrentHivesForSite(op,site);
+  // Current hive count — use lv('hives') which reads from allSiteEntriesWithMov (includes
+  // movement entries carrying their accurate post-move absolute hives count). This means
+  // editing any entry — movement or regular — that updates hives will immediately update the
+  // summary. anchoredHivesForSite (used for fleet math in overview/table) skips movement diary
+  // entries, so it can't respond to edits on those entries; the site diary display doesn't need
+  // that multi-device safety margin since it's reading freshly-rendered STATE directly.
+  const currentHives=lv('hives')||computeCurrentHivesForSite(op,site);
   const allMovements=loadMovements();
   const latestDiaryDate2=allSiteEntries[0]?.date||'';
   const movementEntries=Object.keys(ROUNDS).flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>e._movement)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
