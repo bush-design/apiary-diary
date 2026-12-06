@@ -2208,12 +2208,27 @@ function calcSummary(opName, cutoffDate){
     // visit — picking each independently (whichever entry most recently happened to record that
     // one field) lets them drift apart when a visit records hives but skips the box count, which
     // is exactly what was making fleet-wide doubles+singles fail to reconcile with total hives.
-    // For the fleet hive TOTAL: include movement entries so an edited movement count flows through.
+    // mostRecentWithHives drives the dead/singles/doubles/light anchor — read from the same entry
+    // so all composition fields stay in sync. For the actual hive COUNT, anchoredHivesForSite
+    // (MOVEMENTS LIST) is now the primary source; mostRecentWithHives is the fallback so the
+    // anchor still works for yards that have diary entries but no movement history yet.
     const mostRecentWithHives=allSiteEntries.find(e=>e.hives!==undefined&&e.hives!==null&&e.hives!=='')||null;
     const lastVal=k=>{
       if(HIVE_FIELDS_LV.includes(k)){
-        // hives: use the most recent entry including movements so edits reflect immediately
-        if(k==='hives') return mostRecentWithHives?parseInt(mostRecentWithHives.hives)||0:anchoredHivesForSite(opName,site,cutoffDate);
+        // hives: MOVEMENTS LIST is primary (syncs atomically, correct on every device even when
+        // movement diary entries haven't arrived); diary anchor is the fallback.
+        if(k==='hives') return anchoredHivesForSite(opName,site,cutoffDate)||(mostRecentWithHives?parseInt(mostRecentWithHives.hives)||0:0);
+        // dead: read from the SAME anchor as hives (most recent entry with hives set).
+        // Dead gear is a property of the yard snapshot — it must be tied to the same
+        // entry as the hive count so the fleet tile and the drill-down modal agree.
+        // Doing an independent backwards search causes the fleet to pick up stale dead
+        // values from old diary entries whenever a newer visit recorded hives but skipped
+        // the dead field (causing 53 vs 14 discrepancies seen in production).
+        if(k==='dead'){
+          if(!mostRecentWithHives) return 0;
+          const raw=mostRecentWithHives.dead;
+          return (raw===undefined||raw===null||raw==='')?0:(parseInt(raw)||0);
+        }
         // singles/doubles/light/weak/etc: search all entries including movement entries.
         // Movement entries carry updated remaining box counts after a move — they're more
         // accurate than reaching back to a stale pre-movement diary entry.
@@ -9182,11 +9197,12 @@ function renderOverviewTab(){
       else left.appendChild(h('div',{style:{fontSize:'12px',color:'#bbb'}},'No entries yet'));
       row.appendChild(left);
       const right=h('div',{style:{display:'flex',gap:'8px',alignItems:'center',flexShrink:'0'}});
-      // Hive count: include movement entries so an edited movement hive count flows through here too.
+      // Hive count: anchoredHivesForSite (MOVEMENTS LIST) is primary — it syncs atomically via
+      // Supabase and stays correct on every device even when movement diary entries haven't arrived.
+      // Diary-entry lookup is the fallback for yards with no MOVEMENTS LIST anchor yet.
       const _allWithMov_b=Object.keys(ROUNDS).flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>!snapshotDate||e.date<=snapshotDate)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-      // Check hives !== '' so we respect an explicit 0 (empty yard) rather than skipping it.
       const _mrHives_b=_allWithMov_b.find(e=>e.hives!==undefined&&e.hives!==null&&e.hives!=='');
-      const hivesToShow=(_mrHives_b!==undefined?(parseInt(_mrHives_b.hives)||0):computeCurrentHivesForSite(op,site,snapshotDate||null))||null;
+      const hivesToShow=computeCurrentHivesForSite(op,site,snapshotDate||null)||(_mrHives_b!==undefined?(parseInt(_mrHives_b.hives)||0):0)||null;
       if(hivesToShow)right.appendChild(h('div',{style:{textAlign:'center'}},h('div',{style:{fontSize:'18px',fontWeight:'700',lineHeight:'1'}},hivesToShow),h('div',{style:{fontSize:'10px',color:'#999',textTransform:'uppercase'}},'hives')));
       if(avg!==null)right.appendChild(scoreCircle(avg,32,14));
       row.appendChild(right);card.appendChild(row);
@@ -10031,11 +10047,14 @@ function renderSitesList(){
     let at=0,ac=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(bd[n]);if(!isNaN(v)&&v>0){at+=n*v;ac+=v;}});
     const avg=ac>0?Math.round(at/ac):null;
 
-    // Current hive count — lv('hives') uses mostRecentWithHives2 (includes movement entries
-    // carrying their accurate post-move absolute count), so an edit to any entry immediately
-    // flows through. Falls back to anchoredHivesForSite for movement-only yards with no
-    // regular entry. Matches the same approach used in the site diary summary card.
-    const currentHives=lv('hives')||computeCurrentHivesForSite(op,site,snapshotDate||null);
+    // Current hive count — anchoredHivesForSite reads from the MOVEMENTS LIST (synced
+    // atomically via Supabase), so it stays correct on every device even when movement
+    // diary entries haven't yet arrived. lv('hives') uses STATE.entries diary entries and
+    // was the former primary, but on a device that hasn't received the movement diary entries
+    // yet it returns the stale pre-move count (e.g. 27 instead of 11). Using anchoredHivesForSite
+    // first makes the batch site list consistent with the site diary and fleet summary.
+    // lv('hives') remains as a fallback for yards where the MOVEMENTS LIST has no anchor yet.
+    const currentHives=computeCurrentHivesForSite(op,site,snapshotDate||null)||lv('hives');
 
     const flag=getFlag(op,site)||getMatingCheckFlag(op,site);
     const chk=getCheck(op,site);
@@ -10421,13 +10440,10 @@ function renderEntriesList(){
   const latestReal=allSiteEntries[0]||null;
   const days=latestReal?daysBetween(latestReal.date):null;
 
-  // Current hive count — use lv('hives') which reads from allSiteEntriesWithMov (includes
-  // movement entries carrying their accurate post-move absolute hives count). This means
-  // editing any entry — movement or regular — that updates hives will immediately update the
-  // summary. anchoredHivesForSite (used for fleet math in overview/table) skips movement diary
-  // entries, so it can't respond to edits on those entries; the site diary display doesn't need
-  // that multi-device safety margin since it's reading freshly-rendered STATE directly.
-  const currentHives=lv('hives')||computeCurrentHivesForSite(op,site);
+  // Current hive count — anchoredHivesForSite (MOVEMENTS LIST) is primary so the count is
+  // correct on every device even when movement diary entries haven't synced yet. lv('hives')
+  // is the fallback for yards with no MOVEMENTS LIST anchor yet.
+  const currentHives=computeCurrentHivesForSite(op,site)||lv('hives');
   const allMovements=loadMovements();
   const latestDiaryDate2=allSiteEntries[0]?.date||'';
   const movementEntries=Object.keys(ROUNDS).flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>e._movement)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
@@ -12160,13 +12176,10 @@ function renderEntriesList(){
   const latestReal=allSiteEntries[0]||null;
   const days=latestReal?daysBetween(latestReal.date):null;
 
-  // Current hive count — use lv('hives') which reads from allSiteEntriesWithMov (includes
-  // movement entries carrying their accurate post-move absolute hives count). This means
-  // editing any entry — movement or regular — that updates hives will immediately update the
-  // summary. anchoredHivesForSite (used for fleet math in overview/table) skips movement diary
-  // entries, so it can't respond to edits on those entries; the site diary display doesn't need
-  // that multi-device safety margin since it's reading freshly-rendered STATE directly.
-  const currentHives=lv('hives')||computeCurrentHivesForSite(op,site);
+  // Current hive count — anchoredHivesForSite (MOVEMENTS LIST) is primary so the count is
+  // correct on every device even when movement diary entries haven't synced yet. lv('hives')
+  // is the fallback for yards with no MOVEMENTS LIST anchor yet.
+  const currentHives=computeCurrentHivesForSite(op,site)||lv('hives');
   const allMovements=loadMovements();
   const latestDiaryDate2=allSiteEntries[0]?.date||'';
   const movementEntries=Object.keys(ROUNDS).flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>e._movement)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
