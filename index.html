@@ -2188,12 +2188,13 @@ function calcSummary(opName, cutoffDate){
     // For each field, use the most recent entry that actually has a value for it
     // This prevents empty fields in a new entry zeroing out previous counts
     const allSiteEntries=Object.keys(ROUNDS).flatMap(rk=>(STATE.entries[eKey(opName,site,rk)]||[]).filter(e=>!cutoffDate||e.date<=cutoffDate)).sort((a,b)=>{const dc=(b.date||'').localeCompare(a.date||'');return dc!==0?dc:(b.logged_at||b.saved_at||'').localeCompare(a.logged_at||a.saved_at||'');});
-    // alive_hives/dead_hives are movement-record fields (hives loaded on a truck, not a site's
-    // current state) — they are NOT in the anchor group and fall through to the independent
-    // backwards search below, which correctly finds the most recent movement that set them.
-    // hives/dead/singles/doubles/light/weak ARE site-state composition fields and must all
-    // come from the same anchor entry so they stay consistent with each other.
-    const HIVE_FIELDS_LV=['hives','dead','singles','doubles','light','weak'];
+    // All of these must come from the same anchor entry (mostRecentWithHives) so the fleet
+    // tile and the drill-down modal use identical logic and always agree.
+    // alive_hives/dead_hives are on movement diary entries — the anchor is the most recent
+    // entry with hives set, which is often a movement entry. Reading them from the anchor
+    // matches what showStatModal does and prevents the independent backwards search from
+    // reaching an older movement entry that makes the tile disagree with the modal.
+    const HIVE_FIELDS_LV=['hives','dead','singles','doubles','light','weak','alive_hives','dead_hives'];
     // Only lids_floors wants "most recent non-zero" (a maintenance item genuinely may not have
     // been checked this visit). singles/doubles/light/weak respect an explicit 0 — a hive count
     // that correctly records no doubles left shouldn't be skipped for an older stale number.
