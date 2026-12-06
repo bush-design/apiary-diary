@@ -7553,8 +7553,13 @@ function showPollinationDetailModal(opName, cutoffDate){
   // We group "outs" by (orchard → site) so we can show which yards contributed.
   // Returns are subtracted at the orchard level (we can't know which source site
   // the returned hives originally came from, so returns reduce the orchard total).
+  // Build set of orchard names this op sent hives to, so we can match returns by orchard
+  // name when to_site is blank or doesn't match a known yard.
+  const opOrchardsKnown=new Set();
+  loadMovements().filter(m=>!m.deleted&&!m._silent&&(!cutoffDate||m.date<=cutoffDate)).forEach(m=>{
+    if(m.direction==='to_orchard'&&opSites.includes(m.from_site)&&m.to_orchard) opOrchardsKnown.add(m.to_orchard);
+  });
   const byOrchard={}; // { orchardName: { net, sites: { siteName: hives }, returns } }
-  const unmatchedReturns=[]; // from_orchard movements where to_site not in opSites
   loadMovements().filter(m=>!m._silent&&(!cutoffDate||m.date<=cutoffDate)).forEach(m=>{
     const mh=movHives(m);
     if(!mh) return;
@@ -7565,13 +7570,11 @@ function showPollinationDetailModal(opName, cutoffDate){
       byOrchard[o].sites[m.from_site]=(byOrchard[o].sites[m.from_site]||0)+mh;
     } else if(m.direction==='from_orchard'){
       const o=m.from_orchard||'Unknown orchard';
-      if(opSites.includes(m.to_site)){
+      // Match by to_site (ideal) OR by orchard name (catches blank/wrong to_site on returns)
+      if(opSites.includes(m.to_site)||opOrchardsKnown.has(o)){
         if(!byOrchard[o]) byOrchard[o]={net:0,sites:{},returns:0};
         byOrchard[o].net-=mh;
         byOrchard[o].returns=(byOrchard[o].returns||0)+mh;
-      } else {
-        // Return movement exists but destination yard not in this operation — this causes opHivesOut to stay inflated
-        unmatchedReturns.push({orchard:o,to_site:m.to_site||'(no destination)',hives:mh,date:m.date});
       }
     }
   });
@@ -7990,11 +7993,20 @@ function renderSummaryPanel(opName, cutoffDate){
   if(s.logged===0){panel.appendChild(h('div',{style:{color:'rgba(255,255,255,0.35)',fontSize:'13px',textAlign:'center',padding:'12px 0'}},'No data yet — start logging visits'));return panel;}
   // Compute orchard hives first so "Alive hives" can show the true fleet total (yards + orchards)
   const opSitesPan=Object.values(getYards(opName)).flatMap(y=>y.sites);
+  // Build the set of orchard names this op has sent hives to — used to match returns
+  // even when the from_orchard movement's to_site is blank or points to a site
+  // that isn't in this op's yard list (the most common cause of inflated opHivesOut).
+  const opOrchardsOut=new Set();
+  loadMovements().filter(m=>(!cutoffDate||m.date<=cutoffDate)&&!m.deleted).forEach(m=>{
+    if(m.direction==='to_orchard'&&opSitesPan.includes(m.from_site)&&m.to_orchard) opOrchardsOut.add(m.to_orchard);
+  });
   let opHivesOut=0;
   loadMovements().filter(m=>!cutoffDate||m.date<=cutoffDate).forEach(m=>{
     const mh=movHives(m);
     if(m.direction==='to_orchard'&&opSitesPan.includes(m.from_site)) opHivesOut+=mh;
-    else if(m.direction==='from_orchard'&&opSitesPan.includes(m.to_site)) opHivesOut-=mh;
+    // Subtract returns if to_site is in this op's yards OR if the orchard name
+    // matches one this op sent hives to (catches blank/wrong to_site on return legs).
+    else if(m.direction==='from_orchard'&&(opSitesPan.includes(m.to_site)||opOrchardsOut.has(m.from_orchard))) opHivesOut-=mh;
   });
   // Debug: log movement breakdown to console so any overcounting can be diagnosed.
   // Open browser dev tools (Console tab) to see this output while on the summary screen.
