@@ -14222,78 +14222,41 @@ function renderMovementsScreen(){
       [palTile,indvTile,hivesTile,dblTile,singTile].forEach(t=>tileGrid.appendChild(t));
       truckRow.appendChild(tileGrid);
 
-      // POL row — smaller purple tiles below the main grid (POL Pallets removed — visible in entries)
-      const polPalVal=h('div'); // kept as stub so refreshTruckSpaceHints() reference doesn't break
-      const polRow=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'4px',marginBottom:'6px'}});
-      const polDblTile=h('div',{style:{background:'rgba(155,89,182,0.07)',borderRadius:'7px',padding:'6px 4px 4px',textAlign:'center'}});
-      const polDblInp=mkTInp('rgba(130,60,180,0.65)','14px');
-      if(pickupData.pol_doubles_count) polDblInp.value=pickupData.pol_doubles_count;
-      polDblInp.addEventListener('input',e=>{pickupData.pol_doubles_count=e.target.value;updateHiveTotal();});
-      polDblTile.appendChild(polDblInp);
-      polDblTile.appendChild(h('div',{style:{fontSize:'9px',color:'rgba(130,60,180,0.45)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'POL Doubles'));
-      const polSingTile=h('div',{style:{background:'rgba(155,89,182,0.07)',borderRadius:'7px',padding:'6px 4px 4px',textAlign:'center'}});
-      const polSingInp=mkTInp('rgba(130,60,180,0.65)','14px');
-      if(pickupData.pol_singles_count) polSingInp.value=pickupData.pol_singles_count;
-      polSingInp.addEventListener('input',e=>{pickupData.pol_singles_count=e.target.value;updateHiveTotal();});
-      polSingTile.appendChild(polSingInp);
-      polSingTile.appendChild(h('div',{style:{fontSize:'9px',color:'rgba(130,60,180,0.45)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'POL Singles'));
-      [polDblTile,polSingTile].forEach(t=>polRow.appendChild(t));
-      truckRow.appendChild(polRow);
-
-      // Updates tile placeholders + POL Pallets ref value from the selected yard's data
+      // Updates tile placeholders from the selected yard's data
       function refreshTruckSpaceHints(){
         if(pickupData.site&&pickupData.op){
-          const split=getCurrentPalletSplit(pickupData.op,pickupData.site);
-          const siteEntries=Object.keys(ROUNDS).flatMap(r2=>(STATE.entries[eKey(pickupData.op,pickupData.site,r2)]||[]))
-            .filter(e=>!e._movement)
-            .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-          const polEntry=siteEntries.find(e=>e.pol_pallet!==undefined&&e.pol_pallet!==null&&e.pol_pallet!=='');
-          palInp.placeholder=polEntry?String(polEntry.pol_pallet):split?String(split.pallets):'0';
-          sinInp.placeholder=split?String(split.singles):'0';
+          // Pallet/individuals: use the most recent arrival movement to this site.
+          // Arrivals are: from_orchard (to_site===site) or yard_yard (to_site===site).
+          const arrivals=loadMovements().filter(m=>!m.deleted&&(
+            (m.direction==='from_orchard'&&m.to_site===pickupData.site&&(!m.to_op||m.to_op===pickupData.op))||
+            (m.direction==='yard_yard'&&m.to_site===pickupData.site&&(!m.to_op||m.to_op===pickupData.op))
+          )).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+          const lastArrival=arrivals[0]||null;
+          palInp.placeholder=lastArrival?(parseInt(lastArrival.pallets)||0)+(lastArrival.half_pallet?'½':''):'0';
+          sinInp.placeholder=lastArrival?String(parseInt(lastArrival.singles)||0):'0';
+          // Doubles/Singles (BC): from most recent diary entry with hives set.
           const allYardEntries=Object.keys(ROUNDS).flatMap(r2=>(STATE.entries[eKey(pickupData.op,pickupData.site,r2)]||[]))
             .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-          const polPalN=polEntry?(parseInt(polEntry.pol_pallet)||0):0;
-          polPalVal.textContent=polPalN>0?String(polPalN):'–';
           const mrhEntry=allYardEntries.find(e=>e.hives!==undefined&&e.hives!==null&&e.hives!=='');
-          const singStat=mrhEntry?(parseInt(mrhEntry.singles)||0):0;
-          singBoxInp.placeholder=singStat>0?String(singStat):'0';
-          const dblStat=mrhEntry?(parseInt(mrhEntry.doubles)||0):0;
-          dblInp.placeholder=dblStat>0?String(dblStat):'0';
-          let polBcStat=0;
-          for(const e of allYardEntries){const v=parseInt(e.pol_bc);if(!isNaN(v)&&v>0){polBcStat=v;break;}}
-          polSingInp.placeholder=polBcStat>0?String(polBcStat):'0';
-          let polDblStat=0;
-          for(const e of allYardEntries){const v=parseInt(e.pol_doubles);if(!isNaN(v)&&v>0){polDblStat=v;break;}}
-          polDblInp.placeholder=polDblStat>0?String(polDblStat):'0';
+          singBoxInp.placeholder=(mrhEntry&&parseInt(mrhEntry.singles)>0)?String(parseInt(mrhEntry.singles)):'0';
+          dblInp.placeholder=(mrhEntry&&parseInt(mrhEntry.doubles)>0)?String(parseInt(mrhEntry.doubles)):'0';
         } else {
           palInp.placeholder='0';
           sinInp.placeholder='0';
           singBoxInp.placeholder='0';
-          polSingInp.placeholder='0';
-          polDblInp.placeholder='0';
           dblInp.placeholder='0';
-          polPalVal.textContent='–';
         }
       }
       refreshTruckSpaceHints();
 
-      // Live hive total
-      const hiveTotal=h('div',{style:{textAlign:'center',fontSize:'12px',color:movColor,fontWeight:'600',marginBottom:'4px'}});
       let compositionTouched=false;
       let aliveTouched=false;
-      let individualsTouched=false; // set when user manually types in the Individuals tile
-      // hiveInputs: dead_hives wired up below; alive_hives is now hivesInp in the tile grid.
+      let individualsTouched=false;
+      // hiveInputs: dead_hives wired up below; alive_hives is the Hives tile in the grid.
       const hiveInputs={alive_hives:hivesInp};
       function updateHiveTotal(){
-        const polIndv=(parseInt(polSingInp.value)||0)+(parseInt(polDblInp.value)||0);
-        // Auto-fill Individuals from POL fields when user hasn't manually typed there.
-        if(!individualsTouched){
-          const polTotal=polIndv>0?String(polIndv):'';
-          sinInp.value=polTotal;
-          pickupData.singles=polTotal;
-        }
         // Doubles (BC) and Singles (BC) are COMPOSITION fields — not additional hives.
-        const indv=Math.max(parseInt(sinInp.value)||0, polIndv);
+        const indv=parseInt(sinInp.value)||0;
         const p=(parseInt(palInp.value)||0)*4+(pickupData.half_pallet?2:0)+indv;
         // Auto-fill the Hives tile unless the user has typed in it directly.
         if(!aliveTouched){
