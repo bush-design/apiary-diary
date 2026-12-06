@@ -10005,13 +10005,11 @@ function renderSitesList(){
     let at=0,ac=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(bd[n]);if(!isNaN(v)&&v>0){at+=n*v;ac+=v;}});
     const avg=ac>0?Math.round(at/ac):null;
 
-    // Current hive count — use diary-anchored replay (same as the yard detail page) so stale
-    // snapshots stored on movement entries can't produce a wrong number here. getSiteHiveState
-    // reads the stored hives field verbatim from the most recent movement entry, which can be
-    // wrong if that entry was written before an earlier movement had synced to this device.
-    // computeCurrentHivesForSite uses the last REAL diary entry as anchor + raw movement records,
-    // so it self-corrects and always agrees with the yard detail tile.
-    const currentHives=computeCurrentHivesForSite(op,site,snapshotDate||null);
+    // Current hive count — lv('hives') uses mostRecentWithHives2 (includes movement entries
+    // carrying their accurate post-move absolute count), so an edit to any entry immediately
+    // flows through. Falls back to anchoredHivesForSite for movement-only yards with no
+    // regular entry. Matches the same approach used in the site diary summary card.
+    const currentHives=lv('hives')||computeCurrentHivesForSite(op,site,snapshotDate||null);
 
     const flag=getFlag(op,site)||getMatingCheckFlag(op,site);
     const chk=getCheck(op,site);
