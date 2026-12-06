@@ -14156,11 +14156,15 @@ function renderMovementsScreen(){
         }
       }
 
-      // Movement form — 3×2 editable tile grid (Pallets/POL, Individuals/POL, Singles/POL)
+      // Movement form layout per sketch:
+      //   [ Pallets (+½) ]  [ Individuals ]
+      //   [      Hives (auto = pal×4 + indv, editable)      ]
+      //   [ Doubles (BC) ]  [ Singles (BC) ]
+      //   POL row (purple, smaller): POL Pallets ref | POL Doubles | POL Singles
       const truckRow=h('div',{style:{marginBottom:'10px'}});
 
       // Tile input helper: number field transparent over tile background
-      const mkTInp=(clr)=>{const el=h('input',{type:'number',inputmode:'numeric',min:'0',placeholder:'0',style:{display:'block',width:'100%',padding:'0',border:'none',outline:'none',background:'transparent',textAlign:'center',fontFamily:'inherit',boxSizing:'border-box',fontSize:'17px',fontWeight:'700',color:clr,MozAppearance:'textfield',appearance:'none',WebkitAppearance:'none',marginBottom:'0'}});return el;};
+      const mkTInp=(clr,sz)=>{const el=h('input',{type:'number',inputmode:'numeric',min:'0',placeholder:'0',style:{display:'block',width:'100%',padding:'0',border:'none',outline:'none',background:'transparent',textAlign:'center',fontFamily:'inherit',boxSizing:'border-box',fontSize:sz||'17px',fontWeight:'700',color:clr,MozAppearance:'textfield',appearance:'none',WebkitAppearance:'none',marginBottom:'0'}});return el;};
 
       // ── Pallets tile (grey, left) ──
       const palTile=h('div',{style:{background:'rgba(0,0,0,0.05)',borderRadius:'8px',padding:'8px 4px 6px',textAlign:'center'}});
@@ -14179,35 +14183,23 @@ function renderMovementsScreen(){
       palTile.appendChild(halfBtn);
       palTile.appendChild(h('div',{style:{fontSize:'10px',color:'rgba(0,0,0,0.3)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'1px'}},'Pallets'));
 
-      // ── POL Pallets tile (purple, readonly reference) ──
-      const polPalTile=h('div',{style:{background:'rgba(155,89,182,0.08)',borderRadius:'8px',padding:'8px 4px 6px',textAlign:'center'}});
-      const polPalVal=h('div',{style:{fontSize:'17px',fontWeight:'700',color:'rgba(130,60,180,0.6)',lineHeight:'1.1',marginBottom:'3px'}},'–');
-      polPalTile.appendChild(polPalVal);
-      polPalTile.appendChild(h('div',{style:{fontSize:'10px',color:'rgba(130,60,180,0.45)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'POL Pallets'));
-
-      // ── Individuals tile (grey, full-width centre row) ──
-      const indvTile=h('div',{style:{background:'rgba(0,0,0,0.05)',borderRadius:'8px',padding:'8px 4px 6px',textAlign:'center',gridColumn:'1 / -1'}});
+      // ── Individuals tile (grey, right) ──
+      const indvTile=h('div',{style:{background:'rgba(0,0,0,0.05)',borderRadius:'8px',padding:'8px 4px 6px',textAlign:'center'}});
       const sinInp=mkTInp('rgba(0,0,0,0.55)');
       if(pickupData.singles) sinInp.value=pickupData.singles;
       sinInp.addEventListener('input',e=>{pickupData.singles=e.target.value;individualsTouched=true;updateHiveTotal();});
       indvTile.appendChild(sinInp);
       indvTile.appendChild(h('div',{style:{fontSize:'10px',color:'rgba(0,0,0,0.3)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'Individuals'));
 
-      // ── Singles tile (grey, left) ──
-      const singTile=h('div',{style:{background:'rgba(0,0,0,0.05)',borderRadius:'8px',padding:'8px 4px 6px',textAlign:'center'}});
-      const singBoxInp=mkTInp('rgba(0,0,0,0.55)');
-      if(pickupData.singles_boxes) singBoxInp.value=pickupData.singles_boxes;
-      singBoxInp.addEventListener('input',e=>{pickupData.singles_boxes=e.target.value;updateHiveTotal();compositionTouched=true;});
-      singTile.appendChild(singBoxInp);
-      singTile.appendChild(h('div',{style:{fontSize:'10px',color:'rgba(0,0,0,0.3)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'Singles (BC)'));
-
-      // ── POL Singles tile (purple, right) ──
-      const polSingTile=h('div',{style:{background:'rgba(155,89,182,0.08)',borderRadius:'8px',padding:'8px 4px 6px',textAlign:'center'}});
-      const polSingInp=mkTInp('rgba(130,60,180,0.65)');
-      if(pickupData.pol_singles_count) polSingInp.value=pickupData.pol_singles_count;
-      polSingInp.addEventListener('input',e=>{pickupData.pol_singles_count=e.target.value;updateHiveTotal();});
-      polSingTile.appendChild(polSingInp);
-      polSingTile.appendChild(h('div',{style:{fontSize:'10px',color:'rgba(130,60,180,0.45)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'POL Singles (BC)'));
+      // ── Hives tile (full-width centre — auto = pallets×4 + ½×2 + individuals, still editable) ──
+      // Typing here directly sets aliveTouched and locks out the auto-fill.
+      const hivesTile=h('div',{style:{background:'rgba(0,0,0,0.07)',borderRadius:'8px',padding:'10px 4px 6px',textAlign:'center',gridColumn:'1 / -1'}});
+      const hivesInp=mkTInp('rgba(0,0,0,0.75)','20px');
+      hivesInp.style.fontWeight='800';
+      if(pickupData.alive_hives) hivesInp.value=pickupData.alive_hives;
+      hivesInp.addEventListener('input',e=>{pickupData.alive_hives=e.target.value;aliveTouched=true;});
+      hivesTile.appendChild(hivesInp);
+      hivesTile.appendChild(h('div',{style:{fontSize:'10px',color:'rgba(0,0,0,0.35)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'Hives'));
 
       // ── Doubles tile (grey, left) ──
       const dblTile=h('div',{style:{background:'rgba(0,0,0,0.05)',borderRadius:'8px',padding:'8px 4px 6px',textAlign:'center'}});
@@ -14217,22 +14209,36 @@ function renderMovementsScreen(){
       dblTile.appendChild(dblInp);
       dblTile.appendChild(h('div',{style:{fontSize:'10px',color:'rgba(0,0,0,0.3)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'Doubles (BC)'));
 
-      // ── POL Doubles tile (purple, right) ──
-      const polDblTile=h('div',{style:{background:'rgba(155,89,182,0.08)',borderRadius:'8px',padding:'8px 4px 6px',textAlign:'center'}});
-      const polDblInp=mkTInp('rgba(130,60,180,0.65)');
+      // ── Singles tile (grey, right) ──
+      const singTile=h('div',{style:{background:'rgba(0,0,0,0.05)',borderRadius:'8px',padding:'8px 4px 6px',textAlign:'center'}});
+      const singBoxInp=mkTInp('rgba(0,0,0,0.55)');
+      if(pickupData.singles_boxes) singBoxInp.value=pickupData.singles_boxes;
+      singBoxInp.addEventListener('input',e=>{pickupData.singles_boxes=e.target.value;updateHiveTotal();compositionTouched=true;});
+      singTile.appendChild(singBoxInp);
+      singTile.appendChild(h('div',{style:{fontSize:'10px',color:'rgba(0,0,0,0.3)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'Singles (BC)'));
+
+      // Main grid: Pallets | Individuals / Hives (full) / Doubles | Singles
+      const tileGrid=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'4px',marginBottom:'6px'}});
+      [palTile,indvTile,hivesTile,dblTile,singTile].forEach(t=>tileGrid.appendChild(t));
+      truckRow.appendChild(tileGrid);
+
+      // POL row — smaller purple tiles below the main grid (POL Pallets removed — visible in entries)
+      const polPalVal=h('div'); // kept as stub so refreshTruckSpaceHints() reference doesn't break
+      const polRow=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'4px',marginBottom:'6px'}});
+      const polDblTile=h('div',{style:{background:'rgba(155,89,182,0.07)',borderRadius:'7px',padding:'6px 4px 4px',textAlign:'center'}});
+      const polDblInp=mkTInp('rgba(130,60,180,0.65)','14px');
       if(pickupData.pol_doubles_count) polDblInp.value=pickupData.pol_doubles_count;
       polDblInp.addEventListener('input',e=>{pickupData.pol_doubles_count=e.target.value;updateHiveTotal();});
       polDblTile.appendChild(polDblInp);
-      polDblTile.appendChild(h('div',{style:{fontSize:'10px',color:'rgba(130,60,180,0.45)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'POL Doubles (BC)'));
-
-      // Grid layout:
-      //   Pallets        | POL Pallets
-      //        Individuals (full width)
-      //   Doubles (BC)   | POL Doubles (BC)
-      //   Singles (BC)   | POL Singles (BC)
-      const tileGrid=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'4px',marginBottom:'6px'}});
-      [palTile,polPalTile,indvTile,dblTile,polDblTile,singTile,polSingTile].forEach(t=>tileGrid.appendChild(t));
-      truckRow.appendChild(tileGrid);
+      polDblTile.appendChild(h('div',{style:{fontSize:'9px',color:'rgba(130,60,180,0.45)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'POL Doubles'));
+      const polSingTile=h('div',{style:{background:'rgba(155,89,182,0.07)',borderRadius:'7px',padding:'6px 4px 4px',textAlign:'center'}});
+      const polSingInp=mkTInp('rgba(130,60,180,0.65)','14px');
+      if(pickupData.pol_singles_count) polSingInp.value=pickupData.pol_singles_count;
+      polSingInp.addEventListener('input',e=>{pickupData.pol_singles_count=e.target.value;updateHiveTotal();});
+      polSingTile.appendChild(polSingInp);
+      polSingTile.appendChild(h('div',{style:{fontSize:'9px',color:'rgba(130,60,180,0.45)',textTransform:'uppercase',letterSpacing:'.04em',marginTop:'2px'}},'POL Singles'));
+      [polDblTile,polSingTile].forEach(t=>polRow.appendChild(t));
+      truckRow.appendChild(polRow);
 
       // Updates tile placeholders + POL Pallets ref value from the selected yard's data
       function refreshTruckSpaceHints(){
@@ -14276,48 +14282,42 @@ function renderMovementsScreen(){
       let compositionTouched=false;
       let aliveTouched=false;
       let individualsTouched=false; // set when user manually types in the Individuals tile
-      const hiveInputs={};  // declared here so updateHiveTotal can reference it safely before the inputs are appended
+      // hiveInputs: dead_hives wired up below; alive_hives is now hivesInp in the tile grid.
+      const hiveInputs={alive_hives:hivesInp};
       function updateHiveTotal(){
         const polIndv=(parseInt(polSingInp.value)||0)+(parseInt(polDblInp.value)||0);
         // Auto-fill Individuals from POL fields when user hasn't manually typed there.
-        // POL singles + POL doubles = total POL individuals; they are not on pallets so they
-        // count directly as Individuals in the hive total.
         if(!individualsTouched){
           const polTotal=polIndv>0?String(polIndv):'';
           sinInp.value=polTotal;
           pickupData.singles=polTotal;
         }
-        // Doubles (BC) and Singles (BC) are COMPOSITION fields — they describe what box type
-        // palletised hives are in, NOT additional individual hives. Do NOT add them to the total.
+        // Doubles (BC) and Singles (BC) are COMPOSITION fields — not additional hives.
         const indv=Math.max(parseInt(sinInp.value)||0, polIndv);
         const p=(parseInt(palInp.value)||0)*4+(pickupData.half_pallet?2:0)+indv;
-        hiveTotal.textContent=p>0?'= '+p+' hive'+(p!==1?'s':''):'';
-        if(!aliveTouched&&hiveInputs&&hiveInputs.alive_hives){
-          hiveInputs.alive_hives.value=p>0?String(p):'';
+        // Auto-fill the Hives tile unless the user has typed in it directly.
+        if(!aliveTouched){
+          hivesInp.value=p>0?String(p):'';
           pickupData.alive_hives=p>0?String(p):'';
         }
       }
       updateHiveTotal();
-      truckRow.appendChild(hiveTotal);
       addBody.appendChild(truckRow);
 
-      // Move entire yard button — lives in the truck row header area
+      // Move entire yard button
       const moveEntireBtn=h('button',{type:'button',style:{padding:'5px 10px',borderRadius:'14px',border:'1.5px solid '+movColor,background:'#fff',color:movColor,fontSize:'11px',fontWeight:'700',cursor:'pointer',whiteSpace:'nowrap',marginBottom:'8px'}},'↕ Move entire yard');
       addBody.appendChild(moveEntireBtn);
 
-      // Hive count row — alive + dead — same pre-fill treatment
+      // Dead hive count — standalone row (alive is now in the Hives tile above)
       const hiveRow=h('div',{style:{marginBottom:'10px'}});
-      hiveRow.appendChild(h('label',{className:'lbl'},'Hives on this pickup'));
-      const hiveGrid=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px'}});
-      [{label:'Alive',key:'alive_hives',color:'#3d7a4f'},{label:'Dead',key:'dead_hives',color:'#e24b4a'}].forEach(({label,key,color})=>{
-        const nw=h('div',null);
-        nw.appendChild(h('label',{style:{fontSize:'10px',color:color,textTransform:'uppercase',letterSpacing:'.04em',fontWeight:'700',display:'block',marginBottom:'3px'}},label));
-        const ni=h('input',{type:'number',inputmode:'numeric',min:'0',placeholder:'0',style:{width:'100%',padding:'8px 10px',border:`.5px solid ${color}55`,borderRadius:'7px',fontSize:'15px',background:'#fafafa',boxSizing:'border-box',fontWeight:'700'}});
-        if(pickupData[key]) ni.value=pickupData[key];
-        ni.addEventListener('input',e=>{pickupData[key]=e.target.value;compositionTouched=true;if(key==='alive_hives')aliveTouched=true;});
-        hiveInputs[key]=ni;
-        nw.appendChild(ni);hiveGrid.appendChild(nw);
-      });
+      const hiveGrid=h('div',{style:{display:'grid',gridTemplateColumns:'1fr',gap:'8px'}});
+      const deadW=h('div',null);
+      deadW.appendChild(h('label',{style:{fontSize:'10px',color:'#e24b4a',textTransform:'uppercase',letterSpacing:'.04em',fontWeight:'700',display:'block',marginBottom:'3px'}},'Dead (gear)'));
+      const deadNi=h('input',{type:'number',inputmode:'numeric',min:'0',placeholder:'0',style:{width:'100%',padding:'8px 10px',border:'.5px solid #e24b4a55',borderRadius:'7px',fontSize:'15px',background:'#fafafa',boxSizing:'border-box',fontWeight:'700'}});
+      if(pickupData.dead_hives) deadNi.value=pickupData.dead_hives;
+      deadNi.addEventListener('input',e=>{pickupData.dead_hives=e.target.value;compositionTouched=true;});
+      hiveInputs.dead_hives=deadNi;
+      deadW.appendChild(deadNi);hiveGrid.appendChild(deadW);
       hiveRow.appendChild(hiveGrid);
       addBody.appendChild(hiveRow);
 
