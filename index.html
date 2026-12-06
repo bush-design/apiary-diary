@@ -8845,10 +8845,14 @@ function renderRoundTable(op){
           } else if(HIVE_STRUCT_KEYS.has(f.k)&&!isLive){
             // Season-specific: use selected round only (Live skips this branch — it shows true current state across all rounds)
             row[f.k]=parseInt(sorted.find(e=>{const v=parseInt(e[f.k]);return !isNaN(v)&&v>0;})?.[f.k])||0;
+          } else if(HIVE_STRUCT_KEYS.has(f.k)&&isLive){
+            // Live mode hive-structure fields (doubles, singles, light, etc.): read from the same
+            // anchor entry as the hive count so composition is always consistent with hives shown.
+            // An independent backwards search here finds stale values from old entries.
+            row[f.k]=parseInt(_mrHives_t?.[f.k])||0;
           } else {
-            // Live mode: include movement entries so post-movement doubles/singles/etc. reflect correctly.
-            // Movement entries carry updated box counts (remaining after a move), so the most recent
-            // movement entry for a site has the correct current doubles/singles/light count.
+            // Non-structure state fields (nucs_needed, QR, virgin, breeders, etc.):
+            // most recent non-zero value across ALL rounds so off-season entries are visible.
             const _liveSearch=isLive?_allWithMov_t:allRoundEntries;
             row[f.k]=parseInt(_liveSearch.find(e=>{const v=parseInt(e[f.k]);return !isNaN(v)&&v>0;})?.[f.k])||0;
           }
