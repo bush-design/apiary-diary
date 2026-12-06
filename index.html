@@ -8765,20 +8765,33 @@ function renderRoundTable(op){
     batchData.sites.forEach(site=>{
       const entries=(STATE.entries[eKey(op,site,roundKey)]||[]).filter(e=>!e._movement);
       const sorted=entries.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+      // For non-cumulative fields, search across ALL rounds — same as site summary.
+      // This means a nucs_needed value recorded in Summer shows in the Autumn table view.
+      const allRoundEntries=Object.keys(ROUNDS)
+        .flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>!e._movement))
+        .sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.logged_at||b.saved_at||'').localeCompare(a.logged_at||a.saved_at||''));
       const hives=anchoredHivesForSite(op,site,null);
       const latestWithData=(sections.length===1&&anyHiveSection)
         ?(sorted.find(e=>parseInt(e.hives)>0)||sorted[0]||null)
         :sorted.find(e=>sectionHasData(e));
-      const row={site,batchName,hives,date:latestWithData?.date||null,
-        visited:sorted.length>0,hasData:(anyHiveSection?hives>0:false)||!!latestWithData};
+      // hasData: check across all rounds so a site with only off-season entries isn't grayed out
+      const anyRoundLatest=allRoundEntries.find(e=>sectionHasData(e));
+      const row={site,batchName,hives,date:latestWithData?.date||anyRoundLatest?.date||null,
+        visited:allRoundEntries.length>0,hasData:(anyHiveSection?hives>0:false)||!!latestWithData||!!anyRoundLatest};
       const seenRowKeys=new Set(['hives','dead']);
       sections.forEach(sec=>{
         sec.fields.forEach(f=>{
           if(seenRowKeys.has(f.k)) return;
           seenRowKeys.add(f.k);
+          // Cumulative fields: sum across entries in the selected round only.
+          // Treatment: most recent non-empty string across ALL rounds.
+          // All other non-cumulative numeric fields: most recent non-zero value across ALL
+          // rounds — same as the site summary, so the table never disagrees with it.
           row[f.k]=CUM_FIELDS.has(f.k)
             ?entries.reduce((a,e)=>a+(parseInt(e[f.k])||0),0)
-            :(f.k==='treatment'?(latestWithData?.treatment||''):(parseInt(latestWithData?.[f.k])||0));
+            :(f.k==='treatment'
+              ?(allRoundEntries.find(e=>e.treatment&&e.treatment!=='')?.treatment||'')
+              :(parseInt(allRoundEntries.find(e=>{const v=parseInt(e[f.k]);return !isNaN(v)&&v>0;})?.[f.k])||0));
         });
       });
       if(anyHiveSection){
@@ -10692,6 +10705,8 @@ function renderEntriesList(){
     let cat2=0,cac2=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(cbd2[n]);if(!isNaN(v)&&v>0){cat2+=n*v;cac2+=v;}});
     if(cac2>0){const cavg2=Math.round(cat2/cac2);const cbg=cavg2<=2?'#e24b4a':cavg2<=5?'#ef9f27':cavg2<=7?'#c8b400':'#3d7a4f';hl.appendChild(h('div',{style:{width:'22px',height:'22px',borderRadius:'50%',background:cbg,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:'11px',flexShrink:'0'}},cavg2));}
     hdr.appendChild(hl);
+    // Edit pencil — tappable directly in the header without expanding the entry first
+    {const ep=h('button',{type:'button',style:{background:'none',border:'none',padding:'4px 6px',cursor:'pointer',color:'#bbb',fontSize:'15px',flexShrink:'0',WebkitTapHighlightColor:'rgba(0,0,0,0)',lineHeight:'1'}},'✏');const _openEdit=ev=>{ev.preventDefault();ev.stopPropagation();setState({round:rk,diaryView:'form',editing:idx,editingOriginalRound:rk,formVals:{...entry}});};ep.addEventListener('click',_openEdit);ep.addEventListener('touchend',_openEdit,{passive:false});hdr.appendChild(ep);}
     const chev=h('span',{style:{color:'#bbb',fontSize:'16px',flexShrink:'0'}},'▼');
     hdr.appendChild(chev);
     const body=h('div',{className:'entry-body'});
@@ -12421,6 +12436,8 @@ function renderEntriesList(){
     let cat2=0,cac2=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(cbd2[n]);if(!isNaN(v)&&v>0){cat2+=n*v;cac2+=v;}});
     if(cac2>0){const cavg2=Math.round(cat2/cac2);const cbg=cavg2<=2?'#e24b4a':cavg2<=5?'#ef9f27':cavg2<=7?'#c8b400':'#3d7a4f';hl.appendChild(h('div',{style:{width:'22px',height:'22px',borderRadius:'50%',background:cbg,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:'11px',flexShrink:'0'}},cavg2));}
     hdr.appendChild(hl);
+    // Edit pencil — tappable directly in the header without expanding the entry first
+    {const ep=h('button',{type:'button',style:{background:'none',border:'none',padding:'4px 6px',cursor:'pointer',color:'#bbb',fontSize:'15px',flexShrink:'0',WebkitTapHighlightColor:'rgba(0,0,0,0)',lineHeight:'1'}},'✏');const _openEdit=ev=>{ev.preventDefault();ev.stopPropagation();setState({round:rk,diaryView:'form',editing:idx,editingOriginalRound:rk,formVals:{...entry}});};ep.addEventListener('click',_openEdit);ep.addEventListener('touchend',_openEdit,{passive:false});hdr.appendChild(ep);}
     const chev=h('span',{style:{color:'#bbb',fontSize:'16px',flexShrink:'0'}},'▼');
     hdr.appendChild(chev);
     const body=h('div',{className:'entry-body'});
