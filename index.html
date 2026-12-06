@@ -8782,8 +8782,9 @@ function renderRoundTable(op){
       // Include movement entries so an edited movement hive count flows into the table.
       // Falls back to anchoredHivesForSite (anchor+delta) only when no entry has a hives value.
       const _allWithMov_t=Object.keys(ROUNDS).flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[])).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-      const _mrHives_t=_allWithMov_t.find(e=>parseInt(e.hives)>0);
-      const hives=(_mrHives_t?parseInt(_mrHives_t.hives):0)||anchoredHivesForSite(op,site,null);
+      // Check hives !== '' so we respect an explicit 0 (empty yard) rather than skipping it.
+      const _mrHives_t=_allWithMov_t.find(e=>e.hives!==undefined&&e.hives!==null&&e.hives!=='');
+      const hives=_mrHives_t!==undefined?parseInt(_mrHives_t.hives)||0:anchoredHivesForSite(op,site,null);
       const latestWithData=(sections.length===1&&anyHiveSection)
         ?(sorted.find(e=>parseInt(e.hives)>0)||sorted[0]||null)
         :sorted.find(e=>sectionHasData(e));
@@ -9169,8 +9170,9 @@ function renderOverviewTab(){
       const right=h('div',{style:{display:'flex',gap:'8px',alignItems:'center',flexShrink:'0'}});
       // Hive count: include movement entries so an edited movement hive count flows through here too.
       const _allWithMov_b=Object.keys(ROUNDS).flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]).filter(e=>!snapshotDate||e.date<=snapshotDate)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-      const _mrHives_b=_allWithMov_b.find(e=>parseInt(e.hives)>0);
-      const hivesToShow=((_mrHives_b?parseInt(_mrHives_b.hives):0)||computeCurrentHivesForSite(op,site,snapshotDate||null))||null;
+      // Check hives !== '' so we respect an explicit 0 (empty yard) rather than skipping it.
+      const _mrHives_b=_allWithMov_b.find(e=>e.hives!==undefined&&e.hives!==null&&e.hives!=='');
+      const hivesToShow=(_mrHives_b!==undefined?(parseInt(_mrHives_b.hives)||0):computeCurrentHivesForSite(op,site,snapshotDate||null))||null;
       if(hivesToShow)right.appendChild(h('div',{style:{textAlign:'center'}},h('div',{style:{fontSize:'18px',fontWeight:'700',lineHeight:'1'}},hivesToShow),h('div',{style:{fontSize:'10px',color:'#999',textTransform:'uppercase'}},'hives')));
       if(avg!==null)right.appendChild(scoreCircle(avg,32,14));
       row.appendChild(right);card.appendChild(row);
