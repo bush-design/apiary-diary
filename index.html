@@ -8022,8 +8022,9 @@ function renderSummaryPanel(opName, cutoffDate){
   opHivesOut=Math.max(0,opHivesOut);
   const trueFleetTotal=s.hives+opHivesOut;
   const g2=h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'7px',marginBottom:'7px'}});
-  // "Alive hives" = total fleet (in-yard + orchards). Breakdown shown below when orchards exist.
-  [{l:'Alive hives',v:trueFleetTotal,key:'hives',color:'#1a2e1a'},{l:'Dead (gear)',v:s.dead,key:'dead',color:'#c0392b',red:true}].forEach(st=>{
+  // "Alive hives" shows in-yard count (s.hives) so the tile and drill-down modal always agree.
+  // Orchard hives are shown separately below when non-zero.
+  [{l:'Alive hives',v:s.hives,key:'hives',color:'#1a2e1a'},{l:'Dead (gear)',v:s.dead,key:'dead',color:'#c0392b',red:true}].forEach(st=>{
     const clickable=st.v>0;
     const box2=h('div',{className:'stat-box',style:clickable?{cursor:'pointer',outline:`1.5px solid ${st.color}33`}:{}});
     box2.appendChild(h('div',{style:{fontSize:'20px',fontWeight:'700',color:st.red&&st.v>0?'#c0392b':'#1a2e1a',lineHeight:'1.1'}},st.v));
