@@ -11046,10 +11046,26 @@ function renderEntriesList(){
         body.appendChild(row);
       }
     }
-    if(hasScores){body.appendChild(h('div',{style:{fontSize:'11px',color:'#aaa',textTransform:'uppercase',letterSpacing:'.03em',margin:'10px 0 6px'}},'Spring Score'));const sr=h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}});[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=bd[n];if(!v&&v!==0)return;sr.appendChild(h('div',{style:{textAlign:'center',minWidth:'32px'}},h('div',{style:{width:'26px',height:'26px',borderRadius:'50%',margin:'0 auto 3px',background:scoreColor(n),display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:n===10?'9px':'12px'}},n===10?'10+':String(n)),h('div',{style:{fontSize:'13px',fontWeight:'600',textAlign:'center'}},v)));});body.appendChild(sr);}
-    // Carrot score breakdown
+    // Hive Strength section — all three scoring sets, labelled individually if present
+    {
+      const hsSets=SCORE_SETS.filter(ss=>{const d=entry[ss.key]||{};return Object.values(d).some(v=>v!==''&&v!==undefined&&v!==null);});
+      if(hsSets.length>0){
+        body.appendChild(h('div',{style:{fontSize:'11px',color:'#aaa',textTransform:'uppercase',letterSpacing:'.03em',margin:'10px 0 6px'}},'Hive Strength'));
+        hsSets.forEach((ss,idx)=>{
+          const bd2=entry[ss.key]||{};
+          let tat=0,tac=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(bd2[n]);if(!isNaN(v)&&v>0){tat+=n*v;tac+=v;}});
+          const tavg=tac>0?Math.round(tat/tac):null;
+          body.appendChild(h('div',{style:{fontSize:'10px',color:ss.color,fontWeight:'700',textTransform:'uppercase',letterSpacing:'.04em',marginBottom:'4px',marginTop:idx>0?'8px':'0'}},ss.label+(tavg!==null?` — avg ${tavg}`:'')));
+          const sr2=h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}});
+          [0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=bd2[n];if(!v&&v!==0)return;sr2.appendChild(h('div',{style:{textAlign:'center',minWidth:'32px'}},h('div',{style:{width:'26px',height:'26px',borderRadius:'50%',margin:'0 auto 3px',background:scoreColor(n),display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:n===10?'9px':'12px'}},n===10?'10+':String(n)),h('div',{style:{fontSize:'13px',fontWeight:'600',textAlign:'center'}},v)));});
+          body.appendChild(sr2);
+        });
+      }
+    }
+    // Carrot score now rendered inside the Hive Strength block above (via SCORE_SETS).
+    // Legacy variable kept so downstream code that references hasCarrotScores / cbd still compiles.
     const cbd=entry.carrot_score||{};
-    const hasCarrotScores=Object.values(cbd).some(v=>v!==''&&v!==undefined&&v!==null);
+    const hasCarrotScores=false; // suppressed — shown in Hive Strength section
     if(hasCarrotScores){
       let cat=0,cac=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(cbd[n]);if(!isNaN(v)&&v>0){cat+=n*v;cac+=v;}});
       const cavg=cac>0?Math.round(cat/cac):null;
@@ -12818,10 +12834,26 @@ function renderEntriesList(){
         body.appendChild(row);
       }
     }
-    if(hasScores){body.appendChild(h('div',{style:{fontSize:'11px',color:'#aaa',textTransform:'uppercase',letterSpacing:'.03em',margin:'10px 0 6px'}},'Spring Score'));const sr=h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}});[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=bd[n];if(!v&&v!==0)return;sr.appendChild(h('div',{style:{textAlign:'center',minWidth:'32px'}},h('div',{style:{width:'26px',height:'26px',borderRadius:'50%',margin:'0 auto 3px',background:scoreColor(n),display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:n===10?'9px':'12px'}},n===10?'10+':String(n)),h('div',{style:{fontSize:'13px',fontWeight:'600',textAlign:'center'}},v)));});body.appendChild(sr);}
-    // Carrot score breakdown
+    // Hive Strength section — all three scoring sets, labelled individually if present
+    {
+      const hsSets=SCORE_SETS.filter(ss=>{const d=entry[ss.key]||{};return Object.values(d).some(v=>v!==''&&v!==undefined&&v!==null);});
+      if(hsSets.length>0){
+        body.appendChild(h('div',{style:{fontSize:'11px',color:'#aaa',textTransform:'uppercase',letterSpacing:'.03em',margin:'10px 0 6px'}},'Hive Strength'));
+        hsSets.forEach((ss,idx)=>{
+          const bd2=entry[ss.key]||{};
+          let tat=0,tac=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(bd2[n]);if(!isNaN(v)&&v>0){tat+=n*v;tac+=v;}});
+          const tavg=tac>0?Math.round(tat/tac):null;
+          body.appendChild(h('div',{style:{fontSize:'10px',color:ss.color,fontWeight:'700',textTransform:'uppercase',letterSpacing:'.04em',marginBottom:'4px',marginTop:idx>0?'8px':'0'}},ss.label+(tavg!==null?` — avg ${tavg}`:'')));
+          const sr2=h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}});
+          [0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=bd2[n];if(!v&&v!==0)return;sr2.appendChild(h('div',{style:{textAlign:'center',minWidth:'32px'}},h('div',{style:{width:'26px',height:'26px',borderRadius:'50%',margin:'0 auto 3px',background:scoreColor(n),display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:n===10?'9px':'12px'}},n===10?'10+':String(n)),h('div',{style:{fontSize:'13px',fontWeight:'600',textAlign:'center'}},v)));});
+          body.appendChild(sr2);
+        });
+      }
+    }
+    // Carrot score now rendered inside the Hive Strength block above (via SCORE_SETS).
+    // Legacy variable kept so downstream code that references hasCarrotScores / cbd still compiles.
     const cbd=entry.carrot_score||{};
-    const hasCarrotScores=Object.values(cbd).some(v=>v!==''&&v!==undefined&&v!==null);
+    const hasCarrotScores=false; // suppressed — shown in Hive Strength section
     if(hasCarrotScores){
       let cat=0,cac=0;[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(cbd[n]);if(!isNaN(v)&&v>0){cat+=n*v;cac+=v;}});
       const cavg=cac>0?Math.round(cat/cac):null;
