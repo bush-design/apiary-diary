@@ -2713,11 +2713,15 @@ function renderOpSelector(){
       // renamed and custom sites resolve to the same names stored on the movement records.
       // op.yards is the raw static definition; a renamed site's new name is only in getYards().
       const opSitesCard=Object.values(getYards(name)).flatMap(y=>y.sites);
+      // Build set of orchard names this op sent hives to, so returns with blank/wrong
+      // to_site can still be matched and subtracted (same fix as opHivesOut in fleet panel).
+      const opCardOrchards=new Set();
+      loadMovements().forEach(m=>{if(m.direction==='to_orchard'&&opSitesCard.includes(m.from_site)&&m.to_orchard)opCardOrchards.add(m.to_orchard);});
       let opPolHives=0;
       loadMovements().forEach(m=>{
         const mh=movHives(m);
         if(m.direction==='to_orchard'&&opSitesCard.includes(m.from_site)) opPolHives+=mh;
-        else if(m.direction==='from_orchard'&&opSitesCard.includes(m.to_site)) opPolHives-=mh;
+        else if(m.direction==='from_orchard'&&(opSitesCard.includes(m.to_site)||opCardOrchards.has(m.from_orchard))) opPolHives-=mh;
       });
       opPolHives=Math.max(0,opPolHives);
       [{label:'Hives',value:s.hives+opPolHives},{label:'Dead',value:s.dead,red:s.dead>0},{label:'Sites',value:`${s.logged}/${s.total}`}].forEach(st=>{
@@ -15741,9 +15745,11 @@ document.addEventListener('visibilitychange',async()=>{
   if(_sbLoaded){
     try{ subscribeRealtime(); }catch(e){} // cheap to re-subscribe; catches a silently-dropped channel
     await flushPending();
-    const _fv=document.activeElement;
-    const _busyV=STATE.editing!==null||STATE.diaryView==='form'||(_fv&&['INPUT','TEXTAREA','SELECT'].includes(_fv.tagName));
-    await pullFromSupabase(_busyV);
+    // Always skip render on a background visibility sync — the data is updated in STATE
+    // and localStorage; the UI catches up on the next user-initiated navigation/action.
+    // Forcing render here tears down the entire app and causes a visible jump every time
+    // the user switches back to the app, even mid-task.
+    await pullFromSupabase(true);
   }
   updateSyncDot('online');
 });
@@ -15755,9 +15761,9 @@ document.addEventListener('visibilitychange',async()=>{
 // input/textarea — both indicate in-progress work that a render would wipe out.
 setInterval(async()=>{
   if(document.hidden||!navigator.onLine||!_sbLoaded) return;
-  const _f=document.activeElement;
-  const _busy=STATE.editing!==null||STATE.diaryView==='form'||(_f&&['INPUT','TEXTAREA','SELECT'].includes(_f.tagName));
-  try{ await pullFromSupabase(_busy); }catch(e){}
+  // Always skip render on the safety-net poll — same reasoning as visibilitychange above.
+  // A background timer firing every 30 s should never tear down the UI mid-task.
+  try{ await pullFromSupabase(true); }catch(e){}
 },30000);
 
 // ── Service Worker (offline caching) ─────────────────────────────────────────
