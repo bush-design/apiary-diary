@@ -900,6 +900,22 @@ const ROUNDS = {
   ]}
 };
 
+// ── Scoring Sets ─────────────────────────────────────────────────────────────
+// Three named scoring sets map to their diary field keys.  Month defaults steer
+// the tag selector in the entry form toward the most likely set for the time of
+// year; the user can always override by tapping a different tag.
+const SCORE_SETS=[
+  {key:'score_breakdown',  label:'Spring score',       shortLabel:'Spring',   color:'#3d7a4f'},
+  {key:'spring_pol_score', label:'Spring pollination', shortLabel:'Spr. pol', color:'#1a6fb0'},
+  {key:'carrot_score',     label:'Carrot pollination', shortLabel:'Carrot',   color:'#b07800'},
+];
+function defaultScoreSet(){
+  const m=new Date().getMonth()+1;  // 1–12
+  if(m===9||m===10||m===11) return 'spring_pol_score'; // September–November
+  if(m===12||m===1||m===2)  return 'carrot_score';     // December–February
+  return 'score_breakdown';                             // March–August
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const todayStr = () => {
   const d = new Date();
@@ -2168,6 +2184,10 @@ function calcSummary(opName, cutoffDate){
   const treatmentSites={}; // {treatmentName: [{site, hives, raw}]}
   const breederSites=[],finisherSites=[],swabSites=[],polSinglesSites=[],polBcSites=[],polDoublesSites=[],polPalletSites=[],partPalletSites=[],carrotSites=[];
   const siteScoreEntries={};
+  // Multi-set score accumulators: keyed by SCORE_SETS[].key
+  const _siteScoreEntriesAll={};
+  const _st={},_sc={};
+  SCORE_SETS.forEach(ss=>{_siteScoreEntriesAll[ss.key]={};_st[ss.key]=0;_sc[ss.key]=0;});
   let fdOn=0,on34=0,hcFdOn=0,hcHdOn=0;
   let diedThisSeason=0;
   const DIED_SEASON_START='2026-10-30';
@@ -2306,18 +2326,32 @@ function calcSummary(opName, cutoffDate){
     const ppal=lastVal('pol_pallet'); if(ppal>0) polPalletSites.push({site,count:ppal});
     const ppart=lastVal('part_pallet'); if(ppart>0) partPalletSites.push({site,count:ppart});
     const pcar=lastVal('carrot'); if(pcar>0) carrotSites.push({site,count:pcar});
-    // Spring score — most recent entry in ANY round, not just the "spring" bucket, since the
-    // Hive Strength/score section can be filled in on an entry logged under any season. Using
-    // latestEntry(...,'spring') here missed scores entered on entries filed under a different
-    // round, which is exactly what made a freshly-entered score not show up in this summary.
-    const springE=getSiteScoreEntryAnyRound(opName,site,cutoffDate);
+    // All three scoring sets — compute in one pass per site
+    SCORE_SETS.forEach(ss=>{
+      const e=getSiteScoreEntryForKey(opName,site,ss.key,cutoffDate);
+      _siteScoreEntriesAll[ss.key][site]=e;
+      const bd2=e?.[ss.key]||{};
+      [0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(bd2[n]);if(!isNaN(v)&&v>0){_st[ss.key]+=n*v;_sc[ss.key]+=v;}});
+    });
+    // Backward-compat: keep springE / st / sc for existing callers
+    const springE=_siteScoreEntriesAll['score_breakdown']?.[site]||null;
     const bd=springE?.score_breakdown||{};
     [0,1,2,3,4,5,6].forEach(s=>{const v=parseInt(bd[s]);if(!isNaN(v)&&v>0){st+=s*v;sc+=v;}});
     siteScoreEntries[site]=springE;
   });
   const avgScore=sc>0?(st/sc).toFixed(1):null;
   const barCounts=[0,1,2,3,4,5,6].map(s=>{let c=0;sites.forEach(site=>{const v=parseInt(siteScoreEntries[site]?.score_breakdown?.[s]);if(!isNaN(v))c+=v;});return c;});
-  return{hives,dead,alive,deadHives,singles,doubles,light,weak,lidsFloors,treatmentSites,pol,part,carrot,fdOn,on34,hcFdOn,hcHdOn,qr,virgin,cellNeeded,nucsNeeded,diedThisSeason,avgScore,barCounts,scoreHives:sc,logged,total:sites.length,flagged,breederSites,finisherSites,swabSites,polSinglesSites,polBcSites,polDoublesSites,polPalletSites,partPalletSites,carrotSites};
+  // All-sets map for the fleet summary to use with any scoreSet preference
+  const scoreSets={};
+  SCORE_SETS.forEach(ss=>{
+    const sc2=_sc[ss.key],st2=_st[ss.key];
+    scoreSets[ss.key]={
+      avg:sc2>0?(st2/sc2).toFixed(1):null,
+      hives:sc2,
+      barCounts:[0,1,2,3,4,5,6].map(n=>{let c=0;sites.forEach(site=>{const e=_siteScoreEntriesAll[ss.key]?.[site];const v=parseInt(e?.[ss.key]?.[n]);if(!isNaN(v))c+=v;});return c;})
+    };
+  });
+  return{hives,dead,alive,deadHives,singles,doubles,light,weak,lidsFloors,treatmentSites,pol,part,carrot,fdOn,on34,hcFdOn,hcHdOn,qr,virgin,cellNeeded,nucsNeeded,diedThisSeason,avgScore,barCounts,scoreHives:sc,scoreSets,logged,total:sites.length,flagged,breederSites,finisherSites,swabSites,polSinglesSites,polBcSites,polDoublesSites,polPalletSites,partPalletSites,carrotSites};
 }
 
 // ── Shared: current breeder count for a site — most recent entry (any round) that actually
@@ -2400,6 +2434,30 @@ function getSiteScoreEntryAnyRound(op, site, cutoffDate){
     !e._movement &&
     e.hives!==undefined&&e.hives!==null&&e.hives!==''&&(parseInt(e.hives)||0)>0 &&
     e.score_breakdown&&Object.values(e.score_breakdown).some(v=>v&&v!=='')
+  )||null;
+}
+
+// ── Generic score-entry lookup for any scoring field ─────────────────────────
+// Exact same empty-yard guard and movement-entry fallback as getSiteScoreEntryAnyRound,
+// but accepts any scoreKey (score_breakdown | spring_pol_score | carrot_score).
+function getSiteScoreEntryForKey(op,site,scoreKey,cutoffDate){
+  const allEntries=Object.keys(ROUNDS)
+    .flatMap(rk=>(STATE.entries[eKey(op,site,rk)]||[]))
+    .filter(e=>!cutoffDate||e.date<=cutoffDate)
+    .sort((a,b)=>{
+      const dc=(b.date||'').localeCompare(a.date||'');
+      if(dc!==0) return dc;
+      const tsA=a.saved_at||a.logged_at||(a.date+'T12:00:00');
+      const tsB=b.saved_at||b.logged_at||(b.date+'T12:00:00');
+      return tsB.localeCompare(tsA);
+    });
+  const mostRecent=allEntries.find(e=>e.hives!==undefined&&e.hives!==null&&e.hives!=='')||null;
+  if(!mostRecent||(parseInt(mostRecent.hives)||0)===0) return null;
+  if(mostRecent[scoreKey]&&Object.values(mostRecent[scoreKey]).some(v=>v&&v!=='')) return mostRecent;
+  return allEntries.find(e=>
+    !e._movement&&
+    e.hives!==undefined&&e.hives!==null&&e.hives!==''&&(parseInt(e.hives)||0)>0&&
+    e[scoreKey]&&Object.values(e[scoreKey]).some(v=>v&&v!=='')
   )||null;
 }
 
@@ -7654,13 +7712,14 @@ function showPollinationDetailModal(opName, cutoffDate){
   document.body.appendChild(overlay);
 }
 
-function showScoreModal(opName, cutoffDate){
+function showScoreModal(opName, cutoffDate, scoreKey='score_breakdown'){
+  const setDef=SCORE_SETS.find(ss=>ss.key===scoreKey)||SCORE_SETS[0];
   const sites=Object.values(getYards(opName)).flatMap(y=>y.sites);
   const results=[];
   sites.forEach(site=>{
-    const scoreEntry=getSiteScoreEntryAnyRound(opName,site,cutoffDate);
+    const scoreEntry=getSiteScoreEntryForKey(opName,site,scoreKey,cutoffDate);
     if(!scoreEntry) return;
-    const bd=scoreEntry.score_breakdown||{};
+    const bd=scoreEntry[scoreKey]||{};
     let total=0,weighted=0;
     [0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(bd[n]);if(!isNaN(v)&&v>0){total+=v;weighted+=n*v;}});
     if(total===0) return;
@@ -7668,17 +7727,14 @@ function showScoreModal(opName, cutoffDate){
     const state=getSiteHiveState(opName,site,cutoffDate);
     results.push({site,hives:state.hives||0,doubles:state.doubles||0,singles:state.singles||0,scoredHives:total,avg,date:scoreEntry.date});
   });
-  results.sort((a,b)=>a.avg-b.avg); // worst-scoring yards first — the ones that need attention
+  results.sort((a,b)=>a.avg-b.avg); // worst-scoring yards first
   const totalHives=results.reduce((a,x)=>a+x.scoredHives,0);
-  // Sites with hives but no spring score — this is exactly the gap between "total hives" and
-  // "hives counted in the score chart". After the getSiteScoreEntryAnyRound fallback fix these
-  // should only appear for sites that genuinely never had a score entered yet.
   const unscoredSites=sites
     .map(site=>{
       const state=getSiteHiveState(opName,site,cutoffDate);
       const hives=state.hives||0;
-      if(hives===0) return null; // empty sites aren't a gap — correct to omit them
-      const hasScore=!!getSiteScoreEntryAnyRound(opName,site,cutoffDate);
+      if(hives===0) return null;
+      const hasScore=!!getSiteScoreEntryForKey(opName,site,scoreKey,cutoffDate);
       if(hasScore) return null;
       return {site,hives};
     })
@@ -7686,7 +7742,14 @@ function showScoreModal(opName, cutoffDate){
     .sort((a,b)=>b.hives-a.hives);
   const overlay=h('div',{style:{position:'fixed',inset:'0',background:'rgba(0,0,0,0.6)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:'200',padding:'20px'}});
   const box=h('div',{style:{background:'#fff',borderRadius:'16px',padding:'20px',width:'100%',maxWidth:'380px',maxHeight:'80vh',display:'flex',flexDirection:'column'}});
-  box.appendChild(h('div',{style:{fontWeight:'700',fontSize:'17px',marginBottom:'4px'}},'Spring Score — '+opName));
+  // Header with set label + Compare link
+  const hdr=h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:'4px'}});
+  hdr.appendChild(h('div',{style:{fontWeight:'700',fontSize:'17px'}},setDef.label+' — '+opName));
+  const compareBtn=h('button',{type:'button',style:{background:'none',border:'none',color:setDef.color,fontWeight:'700',fontSize:'12px',cursor:'pointer',padding:'2px 0',textDecoration:'underline',flexShrink:'0',marginLeft:'8px',marginTop:'2px'}},
+    'Compare all ↗');
+  compareBtn.addEventListener('click',()=>{overlay.remove();showScoreCompareModal(opName,cutoffDate);});
+  hdr.appendChild(compareBtn);
+  box.appendChild(hdr);
   box.appendChild(h('div',{style:{fontSize:'13px',color:'#888',marginBottom:'14px'}},totalHives+' hives across '+results.length+' site'+(results.length!==1?'s':'')));
   const list=h('div',{style:{overflowY:'auto',flex:'1'}});
   results.forEach(({site,hives,doubles,singles,avg,date})=>{
@@ -7727,6 +7790,84 @@ function showScoreModal(opName, cutoffDate){
   box.appendChild(list);
   box.appendChild(h('button',{style:{marginTop:'14px',width:'100%',padding:'11px',background:'#f0f0ee',color:'#333',border:'none',borderRadius:'8px',fontSize:'14px',fontWeight:'600',cursor:'pointer'},onClick:()=>overlay.remove()},'Close'));
   overlay.appendChild(box);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
+  document.body.appendChild(overlay);
+}
+
+// ── Cross-set & cross-year scoring comparison ─────────────────────────────────
+function showScoreCompareModal(opName, cutoffDate){
+  const sites=Object.values(getYards(opName)).flatMap(y=>y.sites)
+    .filter(site=>(getSiteHiveState(opName,site,cutoffDate).hives||0)>0);
+
+  // Compute avg per site per scoring set
+  function siteAvg(site,scoreKey){
+    const e=getSiteScoreEntryForKey(opName,site,scoreKey,cutoffDate);
+    if(!e) return null;
+    const bd=e[scoreKey]||{};
+    let t=0,w=0;
+    [0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(bd[n]);if(!isNaN(v)&&v>0){t+=v;w+=n*v;}});
+    return t>0?w/t:null;
+  }
+
+  // Sort sites by their Spring score descending (best sites first), then name
+  const siteRows=sites.map(site=>{
+    const avgs={};SCORE_SETS.forEach(ss=>{avgs[ss.key]=siteAvg(site,ss.key);});
+    return {site,avgs};
+  }).sort((a,b)=>{
+    const as=a.avgs['score_breakdown'],bs=b.avgs['score_breakdown'];
+    if(as!==null&&bs!==null) return bs-as;
+    if(as!==null) return -1; if(bs!==null) return 1;
+    return a.site.localeCompare(b.site);
+  });
+
+  const overlay=h('div',{style:{position:'fixed',inset:'0',background:'rgba(0,0,0,0.6)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:'250',padding:'16px'}});
+  const box=h('div',{style:{background:'#fff',borderRadius:'16px',padding:'18px 16px 16px',width:'100%',maxWidth:'420px',maxHeight:'85vh',display:'flex',flexDirection:'column',overflowY:'hidden'}});
+
+  // Title
+  box.appendChild(h('div',{style:{fontWeight:'700',fontSize:'17px',marginBottom:'2px'}},'Score comparison — '+opName));
+  box.appendChild(h('div',{style:{fontSize:'12px',color:'#aaa',marginBottom:'12px'}},'All scoring sets side-by-side per site'));
+
+  // Column headers
+  const thead=h('div',{style:{display:'grid',gridTemplateColumns:'1fr repeat(3, 52px)',gap:'4px',padding:'4px 0',borderBottom:'1px solid #eee',marginBottom:'4px'}});
+  thead.appendChild(h('div',{style:{fontSize:'10px',fontWeight:'700',color:'#aaa',textTransform:'uppercase',letterSpacing:'.05em'}},'Site'));
+  SCORE_SETS.forEach(ss=>{thead.appendChild(h('div',{style:{fontSize:'10px',fontWeight:'700',color:ss.color,textTransform:'uppercase',letterSpacing:'.05em',textAlign:'center'}},ss.shortLabel));});
+  box.appendChild(thead);
+
+  const list=h('div',{style:{overflowY:'auto',flex:'1'}});
+  siteRows.forEach(({site,avgs})=>{
+    const row=h('div',{style:{display:'grid',gridTemplateColumns:'1fr repeat(3, 52px)',gap:'4px',padding:'8px 0',borderBottom:'.5px solid #f5f5f3',cursor:'pointer',alignItems:'center'},
+      onClick:()=>{overlay.remove();Object.entries(getYards(opName)).forEach(([batch,data])=>{if(data.sites.includes(site))setState({op:opName,tab:'diary',run:batch,site,diaryView:'entries'});});}});
+    row.appendChild(h('div',{style:{fontWeight:'600',fontSize:'13px',color:'#333'}},site));
+    SCORE_SETS.forEach(ss=>{
+      const avg=avgs[ss.key];
+      if(avg===null){
+        row.appendChild(h('div',{style:{textAlign:'center',color:'#ddd',fontSize:'12px'}},'-'));
+      } else {
+        const c=scoreColor(Math.round(avg));
+        row.appendChild(h('div',{style:{textAlign:'center'}},
+          h('span',{style:{display:'inline-block',background:c,color:'#fff',fontWeight:'700',fontSize:'12px',borderRadius:'10px',padding:'2px 8px',minWidth:'30px',textAlign:'center'}},avg.toFixed(1))
+        ));
+      }
+    });
+    list.appendChild(row);
+  });
+
+  // Fleet totals row
+  const totals=h('div',{style:{display:'grid',gridTemplateColumns:'1fr repeat(3, 52px)',gap:'4px',padding:'10px 0 4px',borderTop:'1.5px solid #eee',marginTop:'4px'}});
+  totals.appendChild(h('div',{style:{fontSize:'11px',fontWeight:'700',color:'#555'}},'Fleet avg'));
+  SCORE_SETS.forEach(ss=>{
+    let tw=0,tc=0;
+    siteRows.forEach(({avgs,site})=>{const e=getSiteScoreEntryForKey(opName,site,ss.key,cutoffDate);if(!e) return;const bd=e[ss.key]||{};[0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{const v=parseInt(bd[n]);if(!isNaN(v)&&v>0){tw+=n*v;tc+=v;}});});
+    if(tc===0){totals.appendChild(h('div',{style:{textAlign:'center',color:'#ddd',fontSize:'12px'}},'-'));}
+    else {
+      const avg=tw/tc;const c=scoreColor(Math.round(avg));
+      totals.appendChild(h('div',{style:{textAlign:'center'}},h('span',{style:{display:'inline-block',background:c,color:'#fff',fontWeight:'700',fontSize:'12px',borderRadius:'10px',padding:'2px 8px',minWidth:'30px',textAlign:'center'}},avg.toFixed(1))));
+    }
+  });
+  list.appendChild(totals);
+  box.appendChild(list);
+  box.appendChild(h('button',{style:{marginTop:'14px',width:'100%',padding:'11px',background:'#f0f0ee',color:'#333',border:'none',borderRadius:'8px',fontSize:'14px',fontWeight:'600',cursor:'pointer'},onClick:()=>overlay.remove()},'Close'));
+  overlay.appendChild(box);
+  overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);
 }
 
@@ -7906,8 +8047,14 @@ function showDeadHivesModal(opName){
 
 // ── Fleet summary display preferences ──────────────────────────────────────────
 function loadFleetPrefs(opName){
-  const d={pol:true,boxes:true,queen:true,lids:true,treatments:true,hiveStatus:true,score:true,breeder:true,swab:true};
-  try{const s=JSON.parse(localStorage.getItem('fleetSummaryPrefs_v1_'+(opName||''))||'{}');return Object.assign({},d,s);}
+  const d={pol:true,boxes:true,queen:true,lids:true,treatments:true,hiveStatus:true,score:true,scoreSet:defaultScoreSet(),breeder:true,swab:true};
+  try{
+    const s=JSON.parse(localStorage.getItem('fleetSummaryPrefs_v1_'+(opName||''))||'{}');
+    const p=Object.assign({},d,s);
+    // Migrate legacy boolean score pref: true→use defaultScoreSet, false→null (hidden)
+    if(!('scoreSet' in s)){p.scoreSet=s.score===false?null:defaultScoreSet();}
+    return p;
+  }
   catch(e){return d;}
 }
 function saveFleetPrefs(opName,p){try{localStorage.setItem('fleetSummaryPrefs_v1_'+(opName||''),JSON.stringify(p));}catch(e){}}
@@ -7923,7 +8070,6 @@ function showFleetCustomiseModal(opName,prefs){
     {key:'lids',       label:'Lids & Floors'},
     {key:'treatments', label:'Treatments (active in hives)'},
     {key:'pol',        label:'Pollination (POL pallet, POL singles, etc.)'},
-    {key:'score',      label:'Spring score'},
     {key:'breeder',    label:'Breeders & Finishers'},
     {key:'swab',       label:'To Swab'},
   ];
@@ -7942,6 +8088,28 @@ function showFleetCustomiseModal(opName,prefs){
     row.appendChild(tog);
     box.appendChild(row);
   });
+  // ── Scoring set selector (4-way: Off + 3 sets) ──
+  {
+    const scoreRow=h('div',{style:{padding:'12px 0',borderBottom:'.5px solid rgba(255,255,255,0.1)'}});
+    scoreRow.appendChild(h('div',{style:{fontSize:'14px',fontWeight:'600',color:'rgba(255,255,255,0.85)',marginBottom:'8px'}},'Scoring set'));
+    const opts=[{key:null,label:'Off'},...SCORE_SETS.map(ss=>({key:ss.key,label:ss.shortLabel,color:ss.color}))];
+    const pillRow=h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}});
+    opts.forEach(opt=>{
+      const active=()=>np.scoreSet===opt.key;
+      const pill=h('button',{type:'button',style:{padding:'6px 12px',borderRadius:'20px',border:'1.5px solid '+(opt.color||'rgba(255,255,255,0.3)'),background:active()?(opt.color||'rgba(255,255,255,0.3)'):'transparent',color:'#fff',fontSize:'12px',fontWeight:'700',cursor:'pointer',transition:'background .15s'}},opt.label);
+      pill.addEventListener('click',()=>{
+        np.scoreSet=opt.key;
+        pillRow.querySelectorAll('button').forEach((b,i)=>{
+          const o=opts[i];
+          const a=np.scoreSet===o.key;
+          b.style.background=a?(o.color||'rgba(255,255,255,0.3)'):'transparent';
+        });
+      });
+      pillRow.appendChild(pill);
+    });
+    scoreRow.appendChild(pillRow);
+    box.appendChild(scoreRow);
+  }
   const saveBtn=h('button',{style:{marginTop:'20px',width:'100%',padding:'13px',background:'#3d7a4f',color:'#fff',border:'none',borderRadius:'10px',fontSize:'15px',fontWeight:'700',cursor:'pointer',boxSizing:'border-box'}});
   saveBtn.textContent='Save';
   saveBtn.addEventListener('click',()=>{saveFleetPrefs(opName,np);overlay.remove();setState({});});
@@ -7961,7 +8129,7 @@ function renderSummaryPanel(opName, cutoffDate){
   // display preferences hide information that was relevant at the time being viewed.
   const _savedPrefs=loadFleetPrefs(opName);
   const prefs=cutoffDate
-    ? {pol:true,boxes:true,queen:true,lids:true,treatments:true,hiveStatus:true,score:true,breeder:true,swab:true}
+    ? {pol:true,boxes:true,queen:true,lids:true,treatments:true,hiveStatus:true,score:true,scoreSet:_savedPrefs.scoreSet||defaultScoreSet(),breeder:true,swab:true}
     : _savedPrefs;
   const panel=h('div',{style:{background:'#1a2e1a',borderRadius:'12px',padding:'13px 14px 14px',marginBottom:'18px'}});
   // Date picker row — inside the dark panel
@@ -8307,16 +8475,21 @@ function renderSummaryPanel(opName, cutoffDate){
     orchDiv.appendChild(polBox);
     panel.appendChild(orchDiv);
   }
-  if(prefs.score&&s.avgScore){
-    const sw=h('div',{style:{background:'rgba(255,255,255,0.07)',borderRadius:'8px',padding:'10px 12px',marginTop:'4px',cursor:'pointer'},
-      onClick:()=>showScoreModal(opName,cutoffDate)
-    },h('div',{style:{fontSize:'10px',color:'rgba(255,255,255,0.4)',textTransform:'uppercase',letterSpacing:'.06em',marginBottom:'12px'}},`Spring score — avg across ${s.scoreHives} hives ↗`));
-    const sr=h('div',{style:{display:'flex',alignItems:'center',gap:'12px'}});
-    sr.appendChild(scoreCircle(Math.round(parseFloat(s.avgScore)),44,18));
-    const maxBar=Math.max(1,...s.barCounts);
-    const bars=h('div',{style:{flex:'1',display:'flex',gap:'4px',alignItems:'flex-end',height:'50px'}});
-    [0,1,2,3,4,5,6].forEach(i=>{const cnt=s.barCounts[i];const bh=cnt>0?Math.max(6,Math.round((cnt/maxBar)*28)):3;bars.appendChild(h('div',{style:{flex:'1',display:'flex',flexDirection:'column',alignItems:'center',gap:'3px'}},h('div',{style:{fontSize:'10px',color:'rgba(255,255,255,0.5)',lineHeight:'1'}},cnt>0?cnt:''),h('div',{style:{width:'100%',height:bh+'px',background:scoreColor(i),borderRadius:'2px',opacity:cnt>0?'1':'0.18'}}),h('div',{style:{fontSize:'9px',color:'rgba(255,255,255,0.45)',lineHeight:'1'}},i===6?'6+':i)));});
-    sr.appendChild(bars);sw.appendChild(sr);panel.appendChild(sw);
+  {
+    const scoreSetKey=prefs.scoreSet||null;
+    const setDef=scoreSetKey?SCORE_SETS.find(ss=>ss.key===scoreSetKey):null;
+    const setData=scoreSetKey?s.scoreSets?.[scoreSetKey]:null;
+    if(setDef&&setData&&setData.avg){
+      const sw=h('div',{style:{background:'rgba(255,255,255,0.07)',borderRadius:'8px',padding:'10px 12px',marginTop:'4px',cursor:'pointer'},
+        onClick:()=>showScoreModal(opName,cutoffDate,scoreSetKey)
+      },h('div',{style:{fontSize:'10px',color:'rgba(255,255,255,0.4)',textTransform:'uppercase',letterSpacing:'.06em',marginBottom:'12px'}},`${setDef.label} — avg across ${setData.hives} hives ↗`));
+      const sr=h('div',{style:{display:'flex',alignItems:'center',gap:'12px'}});
+      sr.appendChild(scoreCircle(Math.round(parseFloat(setData.avg)),44,18));
+      const maxBar=Math.max(1,...setData.barCounts);
+      const bars=h('div',{style:{flex:'1',display:'flex',gap:'4px',alignItems:'flex-end',height:'50px'}});
+      [0,1,2,3,4,5,6].forEach(i=>{const cnt=setData.barCounts[i];const bh=cnt>0?Math.max(6,Math.round((cnt/maxBar)*28)):3;bars.appendChild(h('div',{style:{flex:'1',display:'flex',flexDirection:'column',alignItems:'center',gap:'3px'}},h('div',{style:{fontSize:'10px',color:'rgba(255,255,255,0.5)',lineHeight:'1'}},cnt>0?cnt:''),h('div',{style:{width:'100%',height:bh+'px',background:scoreColor(i),borderRadius:'2px',opacity:cnt>0?'1':'0.18'}}),h('div',{style:{fontSize:'9px',color:'rgba(255,255,255,0.45)',lineHeight:'1'}},i===6?'6+':i)));});
+      sr.appendChild(bars);sw.appendChild(sr);panel.appendChild(sw);
+    }
   }
   // AFB Under Inquiry sites
   const allSites2=Object.values(getYards(opName)).flatMap(y=>y.sites);
@@ -11498,7 +11671,11 @@ function renderForm(){
   SECTIONS.forEach(sec=>{
     // Check if section has any data
     const hasData=sec.fields.some(f=>{
-      if(f.type==='score_grid'){const bd=vals.score_breakdown||{};return vals.spring_clean||Object.values(bd).some(v=>v&&v!=='');}
+      if(f.type==='score_grid'){
+        // Check all three scoring sets — any one having data means the section has data
+        return vals.spring_clean||
+          SCORE_SETS.some(ss=>{const bd=vals[ss.key]||{};return Object.values(bd).some(v=>v&&v!=='');});
+      }
       if(f.type==='carrot_grid'){const cbd=vals.carrot_score||{};return Object.values(cbd).some(v=>v&&v!=='');}
       return vals[f.key]&&vals[f.key]!=='';
     });
@@ -11601,6 +11778,17 @@ function renderForm(){
           fw.appendChild(addBtn);
         }
       } else if(f.type==='score_grid'){
+        // ── Scoring set tag picker ──
+        // Determine which set is currently active: prefer a set that already has data, then
+        // fall back to the month-based default.  Stored in STATE.formVals._scoreTag so the
+        // choice survives re-renders caused by other field changes.
+        if(!STATE.formVals._scoreTag){
+          // Pick the first set that already has values, or the month default
+          const existing=SCORE_SETS.find(ss=>{const bd=vals[ss.key]||{};return Object.values(bd).some(v=>v&&v!=='');});
+          STATE.formVals._scoreTag=(existing||SCORE_SETS.find(ss=>ss.key===defaultScoreSet())||SCORE_SETS[0]).key;
+        }
+
+        // Spring clean pill (only relevant for spring score)
         const scPill=h('button',{type:'button',style:{padding:'8px 14px',borderRadius:'20px',border:'1.5px solid '+(vals.spring_clean?'#3d7a4f':'#ddd'),background:vals.spring_clean?'#3d7a4f':'#fff',color:vals.spring_clean?'#fff':'#555',fontSize:'13px',fontWeight:'700',cursor:'pointer',marginBottom:'10px',display:'inline-flex',alignItems:'center',gap:'6px'}},
           (vals.spring_clean?'✓ ':'')+'Spring clean');
         scPill.addEventListener('click',()=>{
@@ -11609,7 +11797,34 @@ function renderForm(){
           if(parent){parent.removeChild(wrap);parent.appendChild(renderForm());}
         });
         fw.appendChild(scPill);
-        fw.appendChild(h('label',{style:{fontSize:'10px',color:'#888',textTransform:'uppercase',letterSpacing:'.04em',display:'block',marginBottom:'6px'}},'Spring Score'));
+
+        // Tag pills row
+        const tagRow=h('div',{style:{display:'flex',gap:'6px',marginBottom:'10px',flexWrap:'wrap'}});
+        SCORE_SETS.forEach(ss=>{
+          const hasSetData=Object.values(vals[ss.key]||{}).some(v=>v&&v!=='');
+          const isActive=()=>STATE.formVals._scoreTag===ss.key;
+          const pill=h('button',{type:'button',style:{
+            padding:'6px 12px',borderRadius:'20px',
+            border:`1.5px solid ${ss.color}`,
+            background:isActive()?ss.color:'transparent',
+            color:isActive()?'#fff':ss.color,
+            fontSize:'12px',fontWeight:'700',cursor:'pointer',
+            position:'relative',transition:'background .15s,color .15s'
+          }},ss.shortLabel+(hasSetData?' ✓':''));
+          pill.addEventListener('click',()=>{
+            STATE.formVals._scoreTag=ss.key;
+            // Re-render just the section body — cheapest way to swap the grid
+            const parent=wrap.parentElement;
+            if(parent){parent.removeChild(wrap);parent.appendChild(renderForm());}
+          });
+          tagRow.appendChild(pill);
+        });
+        fw.appendChild(tagRow);
+
+        // Grid for the active set
+        const activeSetKey=STATE.formVals._scoreTag;
+        const activeSet=SCORE_SETS.find(ss=>ss.key===activeSetKey)||SCORE_SETS[0];
+        fw.appendChild(h('label',{style:{fontSize:'10px',color:'#888',textTransform:'uppercase',letterSpacing:'.04em',display:'block',marginBottom:'6px'}},activeSet.label));
         const grid=h('div',{style:{display:'flex',flexDirection:'column',gap:'5px'}});
         [0,1,2,3,4,5,6,7,8,9,10].forEach(n=>{
           const bg=n<=2?'#e24b4a':n<=4?'#ef9f27':n<=6?'#c8b400':n<=8?'#7ecb8f':'#3d7a4f';
@@ -11617,15 +11832,15 @@ function renderForm(){
           row.appendChild(h('div',{style:{width:'24px',height:'24px',borderRadius:'50%',flexShrink:'0',background:bg,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:'10px'}},n===10?'10+':String(n)));
           row.appendChild(h('label',{style:{fontSize:'12px',color:'#888',width:'55px',flexShrink:'0'}},n===10?'10+ hives':'Score '+n));
           const ni=h('input',{type:'number',inputmode:'numeric',min:'0',placeholder:'0',style:{width:'44px',flex:'0 0 44px',padding:'5px 4px',border:'.5px solid #ccc',borderRadius:'6px',fontSize:'14px',fontWeight:'600',background:'#fafafa',boxSizing:'border-box',textAlign:'center'}});
-          ni.value=(vals.score_breakdown||{})[n]||'';
-          ni.addEventListener('input',e=>{if(!STATE.formVals.score_breakdown)STATE.formVals.score_breakdown={};STATE.formVals.score_breakdown[n]=e.target.value;});
+          ni.value=(vals[activeSetKey]||{})[n]||'';
+          ni.addEventListener('input',e=>{if(!STATE.formVals[activeSetKey])STATE.formVals[activeSetKey]={};STATE.formVals[activeSetKey][n]=e.target.value;});
           const stepBtn=(delta,label)=>h('button',{type:'button',style:{width:'30px',height:'30px',flexShrink:'0',borderRadius:'6px',border:'.5px solid #ccc',background:'#fff',color:'#555',fontSize:'16px',fontWeight:'700',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',padding:'0'},
             onClick:()=>{
               const cur=parseInt(ni.value)||0;
               const next=Math.max(0,cur+delta);
               ni.value=String(next);
-              if(!STATE.formVals.score_breakdown)STATE.formVals.score_breakdown={};
-              STATE.formVals.score_breakdown[n]=String(next);
+              if(!STATE.formVals[activeSetKey])STATE.formVals[activeSetKey]={};
+              STATE.formVals[activeSetKey][n]=String(next);
               ni.dispatchEvent(new Event('input'));
             }
           },label);
@@ -11639,7 +11854,7 @@ function renderForm(){
         const siteHives=parseInt(getSiteHiveState(op,site).hives)||0;
         const scoreCounter=h('div',{style:{marginTop:'10px',padding:'8px 10px',borderRadius:'8px',display:'flex',justifyContent:'space-between',alignItems:'center',fontSize:'13px',fontWeight:'700',transition:'background .2s,color .2s'}});
         const updateScoreCounter=()=>{
-          const total=[0,1,2,3,4,5,6,7,8,9,10].reduce((s,n)=>s+(parseInt(STATE.formVals.score_breakdown?.[n])||0),0);
+          const total=[0,1,2,3,4,5,6,7,8,9,10].reduce((s,n)=>s+(parseInt((STATE.formVals[activeSetKey]||{})[n])||0),0);
           const match=siteHives>0&&total===siteHives;
           const over=total>siteHives&&siteHives>0;
           scoreCounter.style.background=match?'#e6f2eb':over?'#fde8e8':'#f5f5f3';
@@ -11655,7 +11870,6 @@ function renderForm(){
           if(siteHives>0) scoreCounter.appendChild(rightSpan);
         };
         updateScoreCounter();
-        // Re-run counter on every score input change — wire into the ni inputs already created
         grid.querySelectorAll('input[type=number]').forEach(inp2=>{
           inp2.addEventListener('input',updateScoreCounter);
         });
