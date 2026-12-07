@@ -2348,7 +2348,7 @@ function calcSummary(opName, cutoffDate){
     scoreSets[ss.key]={
       avg:sc2>0?(st2/sc2).toFixed(1):null,
       hives:sc2,
-      barCounts:[0,1,2,3,4,5,6].map(n=>{let c=0;sites.forEach(site=>{const e=_siteScoreEntriesAll[ss.key]?.[site];const v=parseInt(e?.[ss.key]?.[n]);if(!isNaN(v))c+=v;});return c;})
+      barCounts:[0,1,2,3,4,5,6,7,8,9,10].map(n=>{let c=0;sites.forEach(site=>{const e=_siteScoreEntriesAll[ss.key]?.[site];const v=parseInt(e?.[ss.key]?.[n]);if(!isNaN(v))c+=v;});return c;})
     };
   });
   return{hives,dead,alive,deadHives,singles,doubles,light,weak,lidsFloors,treatmentSites,pol,part,carrot,fdOn,on34,hcFdOn,hcHdOn,qr,virgin,cellNeeded,nucsNeeded,diedThisSeason,avgScore,barCounts,scoreHives:sc,scoreSets,logged,total:sites.length,flagged,breederSites,finisherSites,swabSites,polSinglesSites,polBcSites,polDoublesSites,polPalletSites,partPalletSites,carrotSites};
@@ -7712,6 +7712,49 @@ function showPollinationDetailModal(opName, cutoffDate){
   document.body.appendChild(overlay);
 }
 
+function showScoreBarDrilldown(opName, cutoffDate, scoreKey, scoreValue){
+  const setDef=SCORE_SETS.find(ss=>ss.key===scoreKey)||SCORE_SETS[0];
+  const sites=Object.values(getYards(opName)).flatMap(y=>y.sites);
+  const rows=[];
+  sites.forEach(site=>{
+    const entry=getSiteScoreEntryForKey(opName,site,scoreKey,cutoffDate);
+    const count=parseInt(entry?.[scoreKey]?.[scoreValue]);
+    if(!isNaN(count)&&count>0) rows.push({site,count,date:entry.date});
+  });
+  rows.sort((a,b)=>b.count-a.count);
+  const overlay=h('div',{style:{position:'fixed',inset:'0',background:'rgba(0,0,0,0.6)',zIndex:'9999',display:'flex',alignItems:'flex-end',justifyContent:'center'}});
+  const modal=h('div',{style:{background:'#fff',borderRadius:'16px 16px 0 0',width:'100%',maxWidth:'520px',maxHeight:'80vh',display:'flex',flexDirection:'column',overflow:'hidden'}});
+  const hdr=h('div',{style:{padding:'16px 16px 12px',borderBottom:'1px solid #eee',display:'flex',alignItems:'center',gap:'10px'}});
+  hdr.appendChild(h('div',{style:{width:'32px',height:'32px',borderRadius:'50%',background:scoreColor(scoreValue),display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'700',fontSize:'15px',flexShrink:'0'}},scoreValue));
+  hdr.appendChild(h('div',null,
+    h('div',{style:{fontWeight:'700',fontSize:'16px',color:'#111'}},setDef.label+' — Score '+scoreValue),
+    h('div',{style:{fontSize:'12px',color:'#999',marginTop:'2px'}},rows.length+' site'+(rows.length!==1?'s':'')+' · '+rows.reduce((a,r)=>a+r.count,0)+' hives')
+  ));
+  const closeBtn=h('button',{type:'button',style:{marginLeft:'auto',background:'none',border:'none',fontSize:'22px',color:'#aaa',cursor:'pointer',padding:'0 4px',lineHeight:'1'}},'×');
+  closeBtn.addEventListener('click',()=>overlay.remove());
+  hdr.appendChild(closeBtn);
+  modal.appendChild(hdr);
+  const list=h('div',{style:{overflowY:'auto',padding:'8px 0'}});
+  if(rows.length===0){
+    list.appendChild(h('div',{style:{padding:'24px 16px',textAlign:'center',color:'#aaa',fontSize:'14px'}},'No sites with score '+scoreValue));
+  } else {
+    rows.forEach(r=>{
+      const row2=h('div',{style:{padding:'10px 16px',display:'flex',alignItems:'center',gap:'10px',borderBottom:'1px solid #f4f4f4'}});
+      row2.appendChild(h('div',{style:{flex:'1'}},
+        h('div',{style:{fontWeight:'600',fontSize:'14px',color:'#222'}},r.site),
+        h('div',{style:{fontSize:'11px',color:'#aaa',marginTop:'2px'}},fmtDate(r.date))
+      ));
+      row2.appendChild(h('div',{style:{fontWeight:'700',fontSize:'18px',color:scoreColor(scoreValue),minWidth:'28px',textAlign:'right'}},r.count));
+      row2.appendChild(h('div',{style:{fontSize:'11px',color:'#bbb',marginLeft:'2px'}},'hives'));
+      list.appendChild(row2);
+    });
+  }
+  modal.appendChild(list);
+  overlay.appendChild(modal);
+  overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
+  document.body.appendChild(overlay);
+}
+
 function showScoreModal(opName, cutoffDate, scoreKey='score_breakdown'){
   const setDef=SCORE_SETS.find(ss=>ss.key===scoreKey)||SCORE_SETS[0];
   const sites=Object.values(getYards(opName)).flatMap(y=>y.sites);
@@ -8486,8 +8529,8 @@ function renderSummaryPanel(opName, cutoffDate){
       const sr=h('div',{style:{display:'flex',alignItems:'center',gap:'12px'}});
       sr.appendChild(scoreCircle(Math.round(parseFloat(setData.avg)),44,18));
       const maxBar=Math.max(1,...setData.barCounts);
-      const bars=h('div',{style:{flex:'1',display:'flex',gap:'4px',alignItems:'flex-end',height:'50px'}});
-      [0,1,2,3,4,5,6].forEach(i=>{const cnt=setData.barCounts[i];const bh=cnt>0?Math.max(6,Math.round((cnt/maxBar)*28)):3;bars.appendChild(h('div',{style:{flex:'1',display:'flex',flexDirection:'column',alignItems:'center',gap:'3px'}},h('div',{style:{fontSize:'10px',color:'rgba(255,255,255,0.5)',lineHeight:'1'}},cnt>0?cnt:''),h('div',{style:{width:'100%',height:bh+'px',background:scoreColor(i),borderRadius:'2px',opacity:cnt>0?'1':'0.18'}}),h('div',{style:{fontSize:'9px',color:'rgba(255,255,255,0.45)',lineHeight:'1'}},i===6?'6+':i)));});
+      const bars=h('div',{style:{flex:'1',display:'flex',gap:'2px',alignItems:'flex-end',height:'50px'}});
+      [0,1,2,3,4,5,6,7,8,9,10].forEach(i=>{const cnt=setData.barCounts[i];const bh=cnt>0?Math.max(6,Math.round((cnt/maxBar)*28)):3;const col=scoreColor(i);const barWrap=h('div',{style:{flex:'1',display:'flex',flexDirection:'column',alignItems:'center',gap:'3px',cursor:cnt>0?'pointer':'default'}});if(cnt>0){barWrap.addEventListener('click',e=>{e.stopPropagation();showScoreBarDrilldown(opName,cutoffDate,scoreSetKey,i);});}barWrap.appendChild(h('div',{style:{fontSize:'9px',color:'rgba(255,255,255,0.5)',lineHeight:'1'}},cnt>0?cnt:''));barWrap.appendChild(h('div',{style:{width:'100%',height:bh+'px',background:col,borderRadius:'2px',opacity:cnt>0?'1':'0.18'}}));barWrap.appendChild(h('div',{style:{fontSize:'8px',color:'rgba(255,255,255,0.45)',lineHeight:'1'}},i===10?'10':i));bars.appendChild(barWrap);});
       sr.appendChild(bars);sw.appendChild(sr);panel.appendChild(sw);
     }
   }
