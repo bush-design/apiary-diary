@@ -2242,7 +2242,7 @@ function calcSummary(opName, cutoffDate){
       if(HIVE_FIELDS_LV.includes(k)){
         // hives: MOVEMENTS LIST is primary (syncs atomically, correct on every device even when
         // movement diary entries haven't arrived); diary anchor is the fallback.
-        if(k==='hives') return anchoredHivesForSite(opName,site,cutoffDate)||(mostRecentWithHives?parseInt(mostRecentWithHives.hives)||0:0);
+        if(k==='hives') return mostRecentWithHives?parseInt(mostRecentWithHives.hives)||0:0;
         // dead: read from the SAME anchor as hives (most recent entry with hives set).
         // Dead gear is a property of the yard snapshot — it must be tied to the same
         // entry as the hive count so the fleet tile and the drill-down modal agree.
