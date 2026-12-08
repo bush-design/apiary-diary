@@ -2311,7 +2311,12 @@ function calcSummary(opName, cutoffDate){
     if(mostRecentEntry){const v=parseInt(mostRecentEntry.on_34_third);if(!isNaN(v)&&v>0)on34+=v;}
     hcFdOn+=lastVal('honeycomb_fd');
     hcHdOn+=lastVal('honeycomb_hd');
-    qr+=lastVal('qr');virgin+=lastVal('virgin');cellNeeded+=lastVal('cell_needed');nucsNeeded+=lastVal('nucs_needed');
+    qr+=lastVal('qr');virgin+=lastVal('virgin');cellNeeded+=lastVal('cell_needed');
+    // nucs_needed: exclude this site's count if nucs_in was recorded in a newer entry
+    {const _ni=allSiteEntries.findIndex(e=>{const r=e.nucs_needed;return r!==undefined&&r!==null&&r!==''&&!isNaN(parseInt(r));});
+    const _nv=_ni>=0?(parseInt(allSiteEntries[_ni].nucs_needed)||0):0;
+    const _na=_ni>0&&allSiteEntries.slice(0,_ni).some(e=>(parseInt(e.nucs_in)||0)>0);
+    nucsNeeded+=_na?0:_nv;}
     // Breeders — most recent entry in ANY round, not just Spring, so a breeder logged in
     // Summer (or any other season) still counts toward the fleet total.
     const breederCount=getSiteBreederCount(opName,site,cutoffDate);
@@ -7512,6 +7517,17 @@ function showStatModal(opName, fieldKey, label, color, cutoffDate){
       }
     } else {
       for(const e of allE){const v=parseInt(e[fieldKey]);if(!isNaN(v)&&v>0){val=v;break;}}
+    }
+    // nucs_needed: if nucs_in was recorded in a newer entry than the nucs_needed entry,
+    // the nucs have arrived — exclude this site from the list.
+    if(fieldKey==='nucs_needed'&&val>0){
+      let neededIdx=-1;
+      for(let i=0;i<allE.length;i++){
+        const raw=allE[i][fieldKey];
+        if(raw===undefined||raw===null||raw==='') continue;
+        if(!isNaN(parseInt(raw))){neededIdx=i;break;}
+      }
+      if(neededIdx>0&&allE.slice(0,neededIdx).some(e=>(parseInt(e.nucs_in)||0)>0)) val=0;
     }
     if(val>0) results.push({site,val,date:allE[0]?.date||''});
   });
