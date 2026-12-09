@@ -3553,7 +3553,11 @@ function renderNucsScreen(){
 
   function renderTableSection(){
     const _sy=screen.scrollTop;
-    // Freeze the scrolling container so DOM changes can't cause a jump
+    // Blur any focused element inside the table before wiping it — otherwise
+    // the browser scrolls to restore focus when the focused node disappears
+    if(document.activeElement&&tableSection.contains(document.activeElement)){
+      document.activeElement.blur();
+    }
     screen.style.overflowY='hidden';
     tableSection.innerHTML='';
     const activeOps=selectedOps.size===0?Object.keys(OPERATIONS):[...selectedOps];
