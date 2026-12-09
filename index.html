@@ -7601,7 +7601,7 @@ function showStatModal(opName, fieldKey, label, color, cutoffDate){
       leftWrap.appendChild(left);
       const right=h('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexShrink:'0'}});
       if(canResolve){
-        const resolveBtn=h('button',{style:{fontSize:'11px',fontWeight:'600',color:'#4a9e6e',background:'rgba(74,158,110,0.1)',border:'1px solid rgba(74,158,110,0.3)',borderRadius:'6px',padding:'4px 8px',cursor:'pointer',whiteSpace:'nowrap',WebkitTapHighlightColor:'rgba(0,0,0,0)'}},'✓ Done');
+        const resolveBtn=h('button',{style:{fontSize:'11px',fontWeight:'600',color:'#4a9e6e',background:'rgba(74,158,110,0.1)',border:'1px solid rgba(74,158,110,0.3)',borderRadius:'6px',padding:'4px 8px',cursor:'pointer',whiteSpace:'nowrap',WebkitTapHighlightColor:'rgba(0,0,0,0)'}},'✓ Completed');
         resolveBtn.addEventListener('click',e=>{e.stopPropagation();resolveForSite(site);});
         right.appendChild(resolveBtn);
       } else {
@@ -8706,13 +8706,11 @@ function showBatchTableEditModal(row, onDone){
 }
 
 function renderSplitsTracker(op){
-  const yards=getYards(op);
   const accent=OPERATIONS[op]?.accent||'#333';
   const wrap=h('div',null);
 
-  // Read from separate splits store (not diary entries)
   const allSplits=STATE.splits[op]||[];
-  const records=allSplits.map(s=>{
+  const toRecord=s=>{
     const tops=parseInt(s.tops)||0;
     const splits=parseInt(s.splits)||0;
     const nucs=parseInt(s.nucs)||0;
@@ -8723,89 +8721,121 @@ function renderSplitsTracker(op){
     const used=topsUsed+boxUsed+nucUsed;
     const dests=[...new Set([s.tops_dest,s.splits_dest,s.nuc_splits_dest].filter(Boolean))];
     return {...s,tops,splits,nucs,total,used,remaining:total-used,destinations:dests};
-  });
+  };
+  const allRecords=allSplits.map(toRecord);
+  const activeRecords=allRecords.filter(r=>!r.completed);
+  const completedRecords=allRecords.filter(r=>r.completed);
 
-  // Add Split button — always shown at top
+  // Helper: toggle completed state
+  const setCompleted=(r,val)=>{
+    const store=STATE.splits||{};
+    const idx=(store[op]||[]).findIndex(s=>s.id===r.id);
+    if(idx>=0){store[op][idx].completed=val;STATE.splits=store;saveSplits(store);}
+    setState({splits:loadSplits()});
+  };
+
+  // Add Split button
   const addRow=h('div',{style:{display:'flex',justifyContent:'flex-end',marginBottom:'10px'}});
   const addBtn=h('button',{type:'button',style:{padding:'8px 18px',background:accent,color:'#fff',border:'none',borderRadius:'8px',fontSize:'13px',fontWeight:'700',cursor:'pointer'}},'+  Add Split');
   addBtn.addEventListener('click',()=>showSplitsEditModal(null,op,()=>setState({})));
   addRow.appendChild(addBtn);wrap.appendChild(addRow);
 
-  if(!records.length){
+  if(!allRecords.length){
     wrap.appendChild(h('div',{style:{padding:'32px',textAlign:'center',color:'#aaa',fontSize:'14px'}},'No splits recorded yet. Tap "+ Add Split" to record one.'));
     return wrap;
   }
 
-  // Group by source yard
-  const srcGroups={};
-  records.forEach(r=>{if(!srcGroups[r.sourceYard])srcGroups[r.sourceYard]=[];srcGroups[r.sourceYard].push(r);});
-  Object.values(srcGroups).forEach(g=>g.sort((a,b)=>(b.date||'').localeCompare(a.date||'')));
-  const sortedSrcs=Object.keys(srcGroups).sort();
-
+  // Build a splits table section
   const COLS=['Date','Tops','Box','Nuc','Total','Used','Remaining','Destination(s)','Cells In','QR','Virgin','Failed',''];
-  const tableWrap=h('div',{style:{overflowX:'auto',borderRadius:'10px',border:'.5px solid #ddd',marginBottom:'10px',WebkitOverflowScrolling:'touch'}});
-  const tbl=h('table',{style:{borderCollapse:'collapse',width:'100%',minWidth:'860px',fontSize:'13px'}});
-  const thead=h('thead',null);
-  const hdrRow=h('tr',{style:{background:'#f4f4f2',borderBottom:'1.5px solid #ddd'}});
-  COLS.forEach((c,i)=>{
-    hdrRow.appendChild(h('th',{style:{
-      padding:'9px 12px',textAlign:'left',fontSize:'11px',fontWeight:'700',
-      color:'#888',textTransform:'uppercase',letterSpacing:'.05em',whiteSpace:'nowrap',
-      position:'sticky',top:'0',background:'#f4f4f2',zIndex:'2',
-      boxShadow:'0 2px 4px rgba(0,0,0,0.06)'
-    }},c));
-  });
-  thead.appendChild(hdrRow);tbl.appendChild(thead);
+  const buildTable=(records,dimmed)=>{
+    const tableWrap=h('div',{style:{overflowX:'auto',borderRadius:'10px',border:'.5px solid #ddd',marginBottom:'10px',WebkitOverflowScrolling:'touch'}});
+    const tbl=h('table',{style:{borderCollapse:'collapse',width:'100%',minWidth:'860px',fontSize:'13px',opacity:dimmed?'0.65':'1'}});
+    const thead=h('thead',null);
+    const hdrRow=h('tr',{style:{background:'#f4f4f2',borderBottom:'1.5px solid #ddd'}});
+    COLS.forEach(c=>{hdrRow.appendChild(h('th',{style:{padding:'9px 12px',textAlign:'left',fontSize:'11px',fontWeight:'700',color:'#888',textTransform:'uppercase',letterSpacing:'.05em',whiteSpace:'nowrap',position:'sticky',top:'0',background:'#f4f4f2',zIndex:'2',boxShadow:'0 2px 4px rgba(0,0,0,0.06)'}},c));});
+    thead.appendChild(hdrRow);tbl.appendChild(thead);
 
-  const tbody=h('tbody',null);
-  let rowIdx=0;
-  sortedSrcs.forEach(src=>{
-    const grp=srcGroups[src];
-    const srcHdr=h('tr',{style:{background:'#eeece8',borderTop:'1.5px solid #ddd',borderBottom:'.5px solid #ddd'}});
-    srcHdr.appendChild(h('td',{colSpan:String(COLS.length),style:{padding:'7px 14px',fontSize:'12px',fontWeight:'700',color:accent,textTransform:'uppercase',letterSpacing:'.07em'}},src));
-    tbody.appendChild(srcHdr);
-    let gTotal=0,gUsed=0,gRemaining=0;
-    grp.forEach(r=>{
-      const bg=rowIdx%2===0?'#fff':'#fafafa';rowIdx++;
-      const tr=h('tr',{style:{background:bg,borderBottom:'.5px solid #eee'}});
-      const mkTd=(content,color,bold)=>{
-        const td=h('td',{style:{padding:'7px 12px',whiteSpace:'nowrap',color:color||'#555',fontWeight:bold?'700':'400',fontSize:'13px',maxWidth:'140px',overflow:'hidden',textOverflow:'ellipsis'}});
-        td.textContent=content;return td;
-      };
-      tr.appendChild(mkTd(r.date?fmtDate(r.date):'—',r.date?'#888':'#ddd'));
-      tr.appendChild(mkTd(r.tops>0?String(r.tops):'—',r.tops>0?accent:'#ddd',r.tops>0));
-      tr.appendChild(mkTd(r.splits>0?String(r.splits):'—',r.splits>0?accent:'#ddd',r.splits>0));
-      tr.appendChild(mkTd(r.nucs>0?String(r.nucs):'—',r.nucs>0?accent:'#ddd',r.nucs>0));
-      tr.appendChild(mkTd(String(r.total),'#333',true));
-      tr.appendChild(mkTd(r.used>0?String(r.used):'—',r.used>0?'#3d7a4f':'#ddd',r.used>0));
-      tr.appendChild(mkTd(r.remaining>0?String(r.remaining):'—',r.remaining>0?'#c0392b':'#ddd',r.remaining>0));
-      tr.appendChild(mkTd(r.destinations.length?r.destinations.join(', '):'—',r.destinations.length?'#555':'#ddd'));
-      tr.appendChild(mkTd(r.cell_date?fmtDate(r.cell_date):'—',r.cell_date?'#7a4fa8':'#ddd'));
-      tr.appendChild(mkTd(r.qr_date?fmtDate(r.qr_date):'—',r.qr_date?'#7a4fa8':'#ddd'));
-      tr.appendChild(mkTd(r.virgin_date?fmtDate(r.virgin_date):'—',r.virgin_date?'#7a4fa8':'#ddd'));
-      tr.appendChild(mkTd(r.failed?'✕ Failed':'—',r.failed?'#c0392b':'#ddd',r.failed));
-      const editTd=h('td',{style:{padding:'6px 10px',whiteSpace:'nowrap'}});
-      const editBtn=h('button',{type:'button',style:{padding:'4px 12px',borderRadius:'6px',background:'#f0f0ee',border:'.5px solid #ddd',color:'#555',fontSize:'12px',fontWeight:'600',cursor:'pointer'}},'Edit');
-      editBtn.addEventListener('click',()=>showSplitsEditModal(r,op,()=>setState({splits:loadSplits()})));
-      editTd.appendChild(editBtn);tr.appendChild(editTd);
-      tbody.appendChild(tr);
-      gTotal+=r.total;gUsed+=r.used;gRemaining+=r.remaining;
+    const tbody=h('tbody',null);
+    // Group by source yard
+    const srcGroups={};
+    records.forEach(r=>{if(!srcGroups[r.sourceYard])srcGroups[r.sourceYard]=[];srcGroups[r.sourceYard].push(r);});
+    Object.values(srcGroups).forEach(g=>g.sort((a,b)=>(b.date||'').localeCompare(a.date||'')));
+    const sortedSrcs=Object.keys(srcGroups).sort();
+    let rowIdx=0;
+    sortedSrcs.forEach(src=>{
+      const grp=srcGroups[src];
+      const srcHdr=h('tr',{style:{background:'#eeece8',borderTop:'1.5px solid #ddd',borderBottom:'.5px solid #ddd'}});
+      srcHdr.appendChild(h('td',{colSpan:String(COLS.length),style:{padding:'7px 14px',fontSize:'12px',fontWeight:'700',color:dimmed?'#aaa':accent,textTransform:'uppercase',letterSpacing:'.07em'}},src));
+      tbody.appendChild(srcHdr);
+      let gTotal=0,gUsed=0,gRemaining=0;
+      grp.forEach(r=>{
+        const bg=rowIdx%2===0?'#fff':'#fafafa';rowIdx++;
+        const tr=h('tr',{style:{background:bg,borderBottom:'.5px solid #eee'}});
+        const mkTd=(content,color,bold)=>{const td=h('td',{style:{padding:'7px 12px',whiteSpace:'nowrap',color:color||'#555',fontWeight:bold?'700':'400',fontSize:'13px',maxWidth:'140px',overflow:'hidden',textOverflow:'ellipsis'}});td.textContent=content;return td;};
+        tr.appendChild(mkTd(r.date?fmtDate(r.date):'—',r.date?'#888':'#ddd'));
+        tr.appendChild(mkTd(r.tops>0?String(r.tops):'—',r.tops>0?accent:'#ddd',r.tops>0));
+        tr.appendChild(mkTd(r.splits>0?String(r.splits):'—',r.splits>0?accent:'#ddd',r.splits>0));
+        tr.appendChild(mkTd(r.nucs>0?String(r.nucs):'—',r.nucs>0?accent:'#ddd',r.nucs>0));
+        tr.appendChild(mkTd(String(r.total),'#333',true));
+        tr.appendChild(mkTd(r.used>0?String(r.used):'—',r.used>0?'#3d7a4f':'#ddd',r.used>0));
+        tr.appendChild(mkTd(r.remaining>0?String(r.remaining):'—',r.remaining>0?'#c0392b':'#ddd',r.remaining>0));
+        tr.appendChild(mkTd(r.destinations.length?r.destinations.join(', '):'—',r.destinations.length?'#555':'#ddd'));
+        tr.appendChild(mkTd(r.split_cell_date?fmtDate(r.split_cell_date):'—',r.split_cell_date?'#7a4fa8':'#ddd'));
+        tr.appendChild(mkTd(r.split_qr_date?fmtDate(r.split_qr_date):'—',r.split_qr_date?'#7a4fa8':'#ddd'));
+        tr.appendChild(mkTd(r.split_virgin_date?fmtDate(r.split_virgin_date):'—',r.split_virgin_date?'#7a4fa8':'#ddd'));
+        tr.appendChild(mkTd(r.split_failed?'✕ Failed':'—',r.split_failed?'#c0392b':'#ddd',r.split_failed));
+        const btnTd=h('td',{style:{padding:'6px 8px',whiteSpace:'nowrap'}});
+        const btnWrap=h('div',{style:{display:'flex',gap:'5px'}});
+        if(!dimmed){
+          const doneBtn=h('button',{type:'button',style:{padding:'4px 10px',borderRadius:'6px',background:'#eaf6ee',border:'.5px solid #3d7a4f',color:'#3d7a4f',fontSize:'12px',fontWeight:'700',cursor:'pointer'}},'✓ Completed');
+          doneBtn.addEventListener('click',()=>setCompleted(r,true));
+          btnWrap.appendChild(doneBtn);
+        }
+        const editBtn=h('button',{type:'button',style:{padding:'4px 12px',borderRadius:'6px',background:'#f0f0ee',border:'.5px solid #ddd',color:'#555',fontSize:'12px',fontWeight:'600',cursor:'pointer'}},dimmed?'Undo':'Edit');
+        editBtn.addEventListener('click',()=>dimmed?setCompleted(r,false):showSplitsEditModal(r,op,()=>setState({splits:loadSplits()})));
+        btnWrap.appendChild(editBtn);
+        btnTd.appendChild(btnWrap);tr.appendChild(btnTd);
+        tbody.appendChild(tr);
+        gTotal+=r.total;gUsed+=r.used;gRemaining+=r.remaining;
+      });
+      const totRow=h('tr',{style:{background:'#f4f4f2',borderTop:'1.5px solid #ddd',borderBottom:'1.5px solid #ddd'}});
+      const mkTot=(content,color)=>{const td=h('td',{style:{padding:'6px 12px',fontWeight:'700',fontSize:'12px',color:color||'#444',whiteSpace:'nowrap'}});td.textContent=content;return td;};
+      totRow.appendChild(mkTot('Total','#888'));
+      totRow.appendChild(mkTot(''));totRow.appendChild(mkTot(''));totRow.appendChild(mkTot(''));
+      totRow.appendChild(mkTot(String(gTotal),'#333'));
+      totRow.appendChild(mkTot(gUsed>0?String(gUsed):'—','#3d7a4f'));
+      totRow.appendChild(mkTot(gRemaining>0?String(gRemaining):'—','#c0392b'));
+      [0,0,0,0,0,0].forEach(()=>totRow.appendChild(mkTot('')));
+      tbody.appendChild(totRow);
     });
-    // Totals row
-    const totRow=h('tr',{style:{background:'#f4f4f2',borderTop:'1.5px solid #ddd',borderBottom:'1.5px solid #ddd'}});
-    const mkTot=(content,color)=>{
-      const td=h('td',{style:{padding:'6px 12px',fontWeight:'700',fontSize:'12px',color:color||'#444',whiteSpace:'nowrap'}});
-      td.textContent=content;return td;
-    };
-    totRow.appendChild(mkTot('Total','#888')); // date col = label
-    totRow.appendChild(mkTot('')); totRow.appendChild(mkTot('')); totRow.appendChild(mkTot('')); // tops/box/nuc
-    totRow.appendChild(mkTot(String(gTotal),'#333'));
-    totRow.appendChild(mkTot(gUsed>0?String(gUsed):'—','#3d7a4f'));
-    totRow.appendChild(mkTot(gRemaining>0?String(gRemaining):'—','#c0392b'));
-    [0,0,0,0,0,0].forEach(()=>totRow.appendChild(mkTot('')));
-    tbody.appendChild(totRow);
-  });
-  tbl.appendChild(tbody);tableWrap.appendChild(tbl);wrap.appendChild(tableWrap);
+    tbl.appendChild(tbody);tableWrap.appendChild(tbl);
+    return tableWrap;
+  };
+
+  // Active section
+  if(activeRecords.length){
+    wrap.appendChild(buildTable(activeRecords,false));
+  } else {
+    wrap.appendChild(h('div',{style:{padding:'18px',textAlign:'center',color:'#aaa',fontSize:'13px',background:'#f9f9f7',borderRadius:'8px',marginBottom:'10px'}},'All splits completed ✓'));
+  }
+
+  // Completed section — collapsible
+  if(completedRecords.length){
+    const compOpen={v:false};
+    const compBtn=h('button',{type:'button',style:{width:'100%',marginTop:'4px',padding:'10px 14px',background:'#f0f0ee',border:'.5px solid #ddd',borderRadius:'8px',color:'#888',fontSize:'13px',fontWeight:'700',cursor:'pointer',display:'flex',justifyContent:'space-between',alignItems:'center',boxSizing:'border-box'}});
+    const compLabel=h('span',null,'Completed — '+completedRecords.length+' batch'+(completedRecords.length!==1?'es':''));
+    const compChev=h('span',null,'▼');
+    compBtn.appendChild(compLabel);compBtn.appendChild(compChev);
+    const compBody=h('div',{style:{display:'none',marginTop:'6px'}});
+    compBody.appendChild(buildTable(completedRecords,true));
+    compBtn.addEventListener('click',()=>{
+      compOpen.v=!compOpen.v;
+      compBody.style.display=compOpen.v?'block':'none';
+      compChev.textContent=compOpen.v?'▲':'▼';
+    });
+    wrap.appendChild(compBtn);wrap.appendChild(compBody);
+  }
+
   return wrap;
 }
 
