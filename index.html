@@ -3552,8 +3552,7 @@ function renderNucsScreen(){
   screen.appendChild(cardsSection);
 
   function renderTableSection(){
-    const _scr=document.scrollingElement||document.documentElement;
-    const _sy=_scr.scrollTop||window.pageYOffset||0;
+    const _sy=screen.scrollTop;
     // Lock height so clearing innerHTML doesn't collapse the page and trigger a scroll
     tableSection.style.minHeight=tableSection.offsetHeight+'px';
     tableSection.innerHTML='';
@@ -3785,6 +3784,7 @@ function renderNucsScreen(){
     }
 
     tableSection.style.minHeight='';
+    requestAnimationFrame(()=>{screen.scrollTop=_sy;});
 
     // Pinch-to-zoom: two fingers spread/pinch scales the table
     let _pinchStartDist=null;
