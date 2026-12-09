@@ -3552,7 +3552,8 @@ function renderNucsScreen(){
   screen.appendChild(cardsSection);
 
   function renderTableSection(){
-    const _sy=window.scrollY;
+    const _scr=document.scrollingElement||document.documentElement;
+    const _sy=_scr.scrollTop||window.pageYOffset||0;
     tableSection.innerHTML='';
     const activeOps=selectedOps.size===0?Object.keys(OPERATIONS):[...selectedOps];
     const all=loadNucYards();
@@ -3589,7 +3590,7 @@ function renderNucsScreen(){
 
     if(!destMap.size){
       tableSection.appendChild(h('div',{style:{padding:'32px',textAlign:'center',color:'#aaa',fontSize:'14px'}},'No splits added yet. Use Cards view to add splits.'));
-      requestAnimationFrame(()=>window.scrollTo(0,_sy));
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{if(_sy>0)_scr.scrollTop=_sy;}));
       return;
     }
 
@@ -3781,7 +3782,7 @@ function renderNucsScreen(){
       tableSection.appendChild(compBtn);tableSection.appendChild(compBody);
     }
 
-    requestAnimationFrame(()=>window.scrollTo(0,_sy));
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(_sy>0)_scr.scrollTop=_sy;}));
 
     // Pinch-to-zoom: two fingers spread/pinch scales the table
     let _pinchStartDist=null;
