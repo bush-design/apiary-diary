@@ -3552,6 +3552,7 @@ function renderNucsScreen(){
   screen.appendChild(cardsSection);
 
   function renderTableSection(){
+    const _sy=window.scrollY;
     tableSection.innerHTML='';
     const activeOps=selectedOps.size===0?Object.keys(OPERATIONS):[...selectedOps];
     const all=loadNucYards();
@@ -3588,6 +3589,7 @@ function renderNucsScreen(){
 
     if(!destMap.size){
       tableSection.appendChild(h('div',{style:{padding:'32px',textAlign:'center',color:'#aaa',fontSize:'14px'}},'No splits added yet. Use Cards view to add splits.'));
+      requestAnimationFrame(()=>window.scrollTo(0,_sy));
       return;
     }
 
@@ -3778,6 +3780,8 @@ function renderNucsScreen(){
       compBtn.addEventListener('click',()=>{compOpen.v=!compOpen.v;compBody.style.display=compOpen.v?'block':'none';compChev.textContent=compOpen.v?'▲':'▼';});
       tableSection.appendChild(compBtn);tableSection.appendChild(compBody);
     }
+
+    requestAnimationFrame(()=>window.scrollTo(0,_sy));
 
     // Pinch-to-zoom: two fingers spread/pinch scales the table
     let _pinchStartDist=null;
