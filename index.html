@@ -3553,8 +3553,8 @@ function renderNucsScreen(){
 
   function renderTableSection(){
     const _sy=screen.scrollTop;
-    // Lock height so clearing innerHTML doesn't collapse the page and trigger a scroll
-    tableSection.style.minHeight=tableSection.offsetHeight+'px';
+    // Freeze the scrolling container so DOM changes can't cause a jump
+    screen.style.overflowY='hidden';
     tableSection.innerHTML='';
     const activeOps=selectedOps.size===0?Object.keys(OPERATIONS):[...selectedOps];
     const all=loadNucYards();
@@ -3591,7 +3591,8 @@ function renderNucsScreen(){
 
     if(!destMap.size){
       tableSection.appendChild(h('div',{style:{padding:'32px',textAlign:'center',color:'#aaa',fontSize:'14px'}},'No splits added yet. Use Cards view to add splits.'));
-      tableSection.style.minHeight='';
+      screen.style.overflowY='';
+      screen.scrollTop=_sy;
       return;
     }
 
@@ -3783,8 +3784,9 @@ function renderNucsScreen(){
       tableSection.appendChild(compBtn);tableSection.appendChild(compBody);
     }
 
-    tableSection.style.minHeight='';
-    requestAnimationFrame(()=>{screen.scrollTop=_sy;});
+    // Unfreeze and restore scroll position synchronously before browser paints
+    screen.style.overflowY='';
+    screen.scrollTop=_sy;
 
     // Pinch-to-zoom: two fingers spread/pinch scales the table
     let _pinchStartDist=null;
